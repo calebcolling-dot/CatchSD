@@ -1,11 +1,15 @@
 {
+  "id": "/",
   "name": "CastSD",
   "short_name": "CastSD",
   "description": "South Dakota fishing companion — public waters, species intel, field ID.",
+  "lang": "en",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#1a2420",
   "theme_color": "#1a2420",
+  "categories": ["sports", "navigation"],
   "icons": [
     {
       "src": "icon.svg",
@@ -17,13 +21,13 @@
       "src": "icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
