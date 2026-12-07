@@ -1,4 +1,5 @@
-const CACHE = "castsd-v5";
+const SHELL = "castsd-shell-v6";
+const MAP_CACHE = "castsd-map";
 
 const PRECACHE = [
   "/",
@@ -11,21 +12,26 @@ const PRECACHE = [
   "/icon.svg",
   "/icon-192.png",
   "/icon-512.png",
+  "/icon-maskable-192.png",
+  "/icon-maskable-512.png",
   "/apple-touch-icon.png",
   "/fonts/fraunces-latin.woff2",
   "/fonts/fraunces-latin-italic.woff2",
   "/fonts/outfit-latin.woff2",
-  "/vendor/leaflet/leaflet.css",
-  "/vendor/leaflet/leaflet.js",
-  "/vendor/leaflet/images/marker-icon.png",
-  "/vendor/leaflet/images/marker-icon-2x.png",
-  "/vendor/leaflet/images/marker-shadow.png",
-  "/vendor/leaflet/images/layers.png",
-  "/vendor/leaflet/images/layers-2x.png",
+  "/vendor/maplibre/maplibre-gl.css",
+  "/vendor/maplibre/maplibre-gl.js",
+  "/vendor/maplibre/pmtiles.js",
+  "/maps/glyphs/Outfit%20Regular/0-255.pbf",
+  "/maps/glyphs/Outfit%20Regular/256-511.pbf",
+  "/maps/glyphs/Outfit%20Regular/512-767.pbf",
+  "/maps/map.json",
 ];
 
+let mapBytes = null;
+let mapBytesUrl = "";
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)));
+  event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(PRECACHE)));
   self.skipWaiting();
 });
 
@@ -33,7 +39,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key !== SHELL && key !== MAP_CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -44,6 +50,11 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  if (url.pathname.endsWith(".pmtiles")) {
+    event.respondWith(serveMapArchive(request, url));
+    return;
+  }
 
   if (isAppCode(request, url)) {
     event.respondWith(networkFirst(request));
@@ -62,18 +73,23 @@ function isAppCode(request, url) {
 }
 
 async function networkFirst(request) {
-  const cache = await caches.open(CACHE);
+  const cache = await caches.open(SHELL);
   try {
     const response = await fetch(request);
     if (response && response.ok) cache.put(request, response.clone());
     return response;
   } catch (error) {
-    return (await cache.match(request)) || (await cache.match("/index.html")) || (await cache.match("/"));
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    if (request.mode === "navigate" || (request.headers.get("accept") || "").includes("text/html")) {
+      return (await cache.match("/index.html")) || (await cache.match("/"));
+    }
+    return new Response("Offline and not saved.", { status: 504 });
   }
 }
 
 async function staleWhileRevalidate(request) {
-  const cache = await caches.open(CACHE);
+  const cache = await caches.open(SHELL);
   const cached = await cache.match(request);
   const refresh = fetch(request)
     .then((response) => {
@@ -83,4 +99,62 @@ async function staleWhileRevalidate(request) {
     .catch(() => cached);
 
   return cached || refresh;
+}
+
+function archiveKey(url) {
+  const clean = new URL(url.pathname, self.location.origin);
+  return new Request(clean.toString());
+}
+
+async function archiveBuffer(cache, url) {
+  const key = url.pathname;
+  if (mapBytes && mapBytesUrl === key) return mapBytes;
+  const cached = await cache.match(archiveKey(url));
+  if (!cached) return null;
+  mapBytes = await cached.arrayBuffer();
+  mapBytesUrl = key;
+  return mapBytes;
+}
+
+async function serveMapArchive(request, url) {
+  const cache = await caches.open(MAP_CACHE);
+  const bytes = await archiveBuffer(cache, url);
+  if (!bytes) {
+    try {
+      return await fetch(request);
+    } catch (error) {
+      return new Response("Map not saved on this device yet.", { status: 503 });
+    }
+  }
+
+  const headers = {
+    "Content-Type": "application/octet-stream",
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "no-cache",
+  };
+  const range = request.headers.get("range");
+  if (!range) {
+    headers["Content-Length"] = String(bytes.byteLength);
+    return new Response(bytes, { status: 200, headers });
+  }
+
+  const match = /bytes=(\d+)-(\d*)/.exec(range);
+  if (!match) return new Response(bytes, { status: 200, headers });
+  const start = Number(match[1]);
+  const end = match[2] ? Number(match[2]) : bytes.byteLength - 1;
+  if (start > end || start >= bytes.byteLength) {
+    return new Response(null, {
+      status: 416,
+      headers: { "Content-Range": `bytes */${bytes.byteLength}` },
+    });
+  }
+  const slice = bytes.slice(start, end + 1);
+  return new Response(slice, {
+    status: 206,
+    headers: {
+      ...headers,
+      "Content-Length": String(slice.byteLength),
+      "Content-Range": `bytes ${start}-${end}/${bytes.byteLength}`,
+    },
+  });
 }

@@ -121,6 +121,37 @@ test("a backup file keeps known waters and drops anything else", () => {
   assert.equal(clean.lowLight, true);
 });
 
+test("kept fish are checked against combination daily limits", () => {
+  const species = [
+    { id: "walleye", name: "Walleye", limits: { daily: 4 } },
+    { id: "sauger", name: "Sauger", limits: { daily: 4 } },
+    { id: "whitebass", name: "White bass", limits: { daily: "No limit" } },
+  ];
+  const log = [
+    { id: "1", at: "2026-06-01", speciesId: "walleye", kept: true },
+    { id: "2", at: "2026-06-01", speciesId: "sauger", kept: true },
+    { id: "3", at: "2026-06-01", speciesId: "walleye", kept: false },
+    { id: "4", at: "2026-06-02", speciesId: "walleye", kept: true },
+  ];
+  const under = logic.keptLimit(log, species, { id: "new", at: "2026-06-01", speciesId: "walleye", kept: true });
+  assert.equal(under.count, 3);
+  assert.equal(under.over, false);
+  log.push({ id: "5", at: "2026-06-01", speciesId: "walleye", kept: true });
+  log.push({ id: "6", at: "2026-06-01", speciesId: "sauger", kept: true });
+  const over = logic.keptLimit(log, species, { id: "new", at: "2026-06-01", speciesId: "walleye", kept: true });
+  assert.equal(over.over, true);
+  assert.equal(logic.keptLimit(log, species, { id: "new", at: "2026-06-01", speciesId: "whitebass", kept: true }), null);
+});
+
+test("moon phase is new at the reference new moon and full about half a cycle later", () => {
+  const known = new Date(Date.UTC(2000, 0, 6, 18, 14, 0));
+  assert.equal(logic.moonPhase(known).name, "New moon");
+  const full = new Date(known.getTime() + 14.765 * 86400000);
+  const phase = logic.moonPhase(full);
+  assert.equal(phase.name, "Full moon");
+  assert.ok(phase.illumination > 0.95);
+});
+
 test("notebook prime months follow the season lines and skip year-round notes", () => {
   const field = loadFieldSet();
   const byId = (id) => field.species.find((species) => species.id === id);

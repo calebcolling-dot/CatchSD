@@ -35,7 +35,8 @@ Waters and limits are still a field set, not the full GFP inventory. Seasons in 
 20. **Clear search, clear filters, clear marks.** Slash focuses search. Enter opens the only match. **S. Done.**
 21. **Daily limit on each species card.** White bass shows “No daily limit.” Paddlefish stays a permit note inside the card. **S. Done.**
 22. **Low light.** An About switch for dawn and night. The cream page and the dark header stay recognizable. The choice is remembered. **M. Done.**
-23. **Offline pill, and the header “Field guide” opens the guide.** Map tiles still need a connection. The guide, identifier, saved waters, notes, and log do not. **S. Done.**
+23. **Offline pill, and the header “Field guide” opens the guide.** The guide, identifier, saved waters, notes, and log stay on the device. **S. Done.**
+38. **The map works with no signal.** After one online visit, a South Dakota road-and-water basemap (zoom 0–14, about 76 MB) is saved on the device. It is built from the Geofabrik OpenStreetMap extract with Planetiler’s OpenMapTiles profile, not downloaded from tile.openstreetmap.org. The screen says when that save is finished, and a new deploy replaces the old copy. Weather links still need service. Credit stays visible: OpenMapTiles and OpenStreetMap. **L. Done.**
 24. **This visit is remembered** in session storage: tab, filters, marks, and the last location fix. Favorites, notes, the log, and low light use local storage. **S. Done.**
 25. **Handbook links open in a new tab** so the field card is still there when you come back. The log reminds you to check the limit before you keep a fish. **S. Done.**
 
@@ -46,21 +47,22 @@ Waters and limits are still a field set, not the full GFP inventory. Seasons in 
 28. **Five tabs fit at 320px wide**, including Log. The search placeholder no longer runs off the edge of a narrow phone. **S. Done.**
 29. **Keyboard and screen-reader basics.** Visible focus, a skip link, one heading per screen, the map labeled as a region, result counts announced, and map animation turned off when the system asks for reduced motion. **M. Done.**
 30. **Markers are not rebuilt** when a star or a note changes but the lakes on the map have not. Map tiles are preconnected. Scripts use `defer`. **S. Done.**
-31. **The page can be described and shared.** Description, canonical URL, Open Graph tags, Apple web-app tags, and a small WebApplication description. The manifest has an id, scope, language, and categories. Icons are marked `any` only, so Android does not crop the mark as a maskable icon. **S. Done.**
-32. **Service worker cache is `castsd-v5`** and includes `logic.js`. App code is still network-first, so a refresh picks up fixes. **S. Done.**
+31. **The page can be described and shared.** Description, canonical URL, Open Graph tags, Apple web-app tags, and a small WebApplication description. The manifest has an id, scope, language, and categories. **S. Done.**
+32. **The service worker keeps the app shell separate from the map file.** App code is network-first, so a refresh picks up a new deploy, and the map file is replaced when its version changes. **S. Done.**
 33. **Pure logic lives in `logic.js` and is tested** with `node --test test/logic.test.js`: distance, filters, contradictory marks, sunrise and sunset, prime months, and backup cleanup. No build step and no new services. **M. Done.**
+
+34. **Moon phase on the water card**, calculated on the device next to sunrise and sunset. **S. Done.**
+35. **Edit a catch-log entry, and a daily-limit check.** Walleye, sauger, and saugeye count together, as do the bass pair, the crappies, the catfish, and the trout and salmon. The warning names the notebook limit and still lets you save. **M. Done.**
+36. **A real address for each lake and species** (`/waters/oahe`, `/species/walleye`) plus `/guide`, `/identify`, `/log`, and `/about`. Old `#water-` links still open. **M. Done.**
+37. **A maskable home-screen icon** with the mark inset on the dark background, separate from the regular icon. **S. Done.**
 
 ## Proposed
 
-These need a data project, a design choice, or a service. They are not in this pass.
+These still need a data project or a design choice.
 
-1. **The rest of the public waters.** Seventeen waters is a field set. A useful next step is more GFP public-fishing waters, each with a source, coordinates checked the way the Mitchell-area lakes were, and a named species only when the guide names it. **L. Proposed.**
-2. **Drawings for the field marks.** The identifier is stronger if each mark sits next to a simple original drawing. Stock fish photos bring licensing problems. **M. Proposed.**
-3. **A real reading of the photo.** The honest next step is an on-device model, not a paid identification API. Until that exists, the matcher should keep saying it does not read the photo. **L. Proposed.**
-4. **Lake levels, drawdowns, and stocking.** Anglers ask this first. It needs a source that is allowed to be republished and that someone updates. Linking out is safer than copying a number that goes stale. **L. Proposed.**
-5. **Offline map tiles for a trip with no service.** Bulk-saving OpenStreetMap tiles is heavy and easy to do in a way their tile policy does not allow. A bounded, attributed pack for the waters in the guide would be its own project. **L. Proposed.**
-6. **Moon phase on the field card.** It can be calculated locally, next to sunrise. It was left off so the card would not get longer. **S. Proposed.**
-7. **Edit a log entry, and a kept-fish tally against the daily limit.** Add, delete, and copy are in. Editing, and a gentle “that is more than the daily limit” check, should stay labeled as a notebook check against the handbook. **M. Proposed.**
-8. **A maskable home-screen icon** with padding inside the safe circle, separate from the current rounded icon. **S. Proposed.**
-9. **A real URL per water** (`/waters/oahe`) so a shared lake is a page search engines can read. Today the share link is a hash on one page. **M. Proposed.**
-10. **White crappie on waters.** The guide has the species, and no water lists it, because the public-waters notes often say only “crappie.” Do not guess black versus white without a source. **S, once a source is chosen. Proposed.**
+1. **The rest of the public waters.** Seventeen waters is a field set. More GFP waters belong here only with a source and coordinates checked the way the Mitchell-area lakes were. **L. Proposed.**
+2. **Drawings for the field marks.** The identifier is stronger if each mark sits next to a simple original drawing. **M. Proposed.**
+3. **A real reading of the photo.** The honest next step is an on-device model. Until that exists, the matcher should keep saying it does not read the photo. **L. Proposed.**
+4. **Lake levels, drawdowns, and stocking.** These need a source that is allowed to be republished and that someone updates. **L. Proposed.**
+5. **Aerial photos.** The saved map is roads, water, and towns, which is what you can carry offline. Satellite imagery is a different, much larger file with its own license. **L. Proposed.**
+6. **White crappie on waters.** The guide has the species, and no water lists it, because the public-waters notes often say only “crappie.” **S, once a source is chosen. Proposed.**
