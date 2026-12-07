@@ -1,4 +1,4 @@
-const CACHE = "castsd-v4";
+const CACHE = "castsd-v5";
 
 const PRECACHE = [
   "/",
@@ -6,6 +6,7 @@ const PRECACHE = [
   "/styles.css",
   "/app.js",
   "/data.js",
+  "/logic.js",
   "/manifest.json",
   "/icon.svg",
   "/icon-192.png",

@@ -31,6 +31,13 @@
  *   Lake Hanson 43.62390, -97.79649 — OpenStreetMap reservoir center at
  *     Hanson Dam, GNIS 1260102, matching the guide's "2½ S Alexandria"
  * No Lake Mitchell drawdown alert: the city had not drawn the lake down.
+ *
+ * prime months restate the season line already on each species (1 = January).
+ * They are notebook timing for the "Prime now" filter, not the legal season.
+ * A species whose season line is only "open year-round", or a short season
+ * with no months named, has no prime list. "September-ice" is September
+ * through February. Lake trout ice-out is April and May; late fall is
+ * October and November.
  */
 
 const HANDBOOK = "https://gfp.sd.gov/UserDocs/nav/FishingHandbook_2026.pdf";
@@ -399,6 +406,7 @@ window.CASTSD = {
       habitat: "Large lakes and reservoirs.",
       how: "Jig and minnow; crawler harnesses; ice spoons.",
       season: "April-June and September-ice.",
+      prime: [4, 5, 6, 9, 10, 11, 12, 1, 2],
       sd: "State fish. GFP: large white eyes, one black spot at the rear of the spiny dorsal, and white on the lower tail and anal fin.",
       limits: walleyeLimit,
     },
@@ -411,6 +419,7 @@ window.CASTSD = {
       habitat: "Turbid current.",
       how: "Jigs on bottom.",
       season: "Fall through spring.",
+      prime: [9, 10, 11, 12, 1, 2, 3, 4, 5],
       sd: "Missouri River. GFP: rows of dark spots on the first dorsal and saddle-like body marks. A scaled cheek separates it from walleye.",
       limits: walleyeLimit,
     },
@@ -435,6 +444,7 @@ window.CASTSD = {
       habitat: "Weeds and basins.",
       how: "Small jigs and spoons.",
       season: "Ice.",
+      prime: [12, 1, 2, 3],
       sd: "Northeast lakes. GFP: 6 or 7 dark vertical bars, and pelvic fins that may be orange or red.",
       limits: perchLimit,
     },
@@ -447,6 +457,7 @@ window.CASTSD = {
       habitat: "Weeds and bays.",
       how: "Spinnerbaits and spoons.",
       season: "Ice and early spring.",
+      prime: [12, 1, 2, 3, 4],
       sd: "Statewide weeds. GFP: light spots or wavy bars on a dark body, and a duckbill snout.",
       limits: pikeLimit,
     },
@@ -459,6 +470,7 @@ window.CASTSD = {
       habitat: "Weeds and docks.",
       how: "Plastics and topwater.",
       season: "May-September.",
+      prime: [5, 6, 7, 8, 9],
       sd: "Ponds and small lakes. GFP: the mouth reaches past the rear of the eye, with a dark horizontal stripe.",
       limits: bassLimit,
     },
@@ -471,6 +483,7 @@ window.CASTSD = {
       habitat: "Rock and clear water.",
       how: "Tubes and Ned rigs.",
       season: "May-October.",
+      prime: [5, 6, 7, 8, 9, 10],
       sd: "Missouri and Hills. GFP: the mouth does not reach past the rear of the eye, with vertical bars along the side.",
       limits: bassLimit,
     },
@@ -483,6 +496,7 @@ window.CASTSD = {
       habitat: "Brush and docks.",
       how: "Small jigs under a float.",
       season: "April-June.",
+      prime: [4, 5, 6],
       sd: "Reservoir arms. GFP: 7 or more dorsal spines and mottled blotches that are not arranged in vertical bars.",
       limits: crappieLimit,
     },
@@ -507,6 +521,7 @@ window.CASTSD = {
       habitat: "Shallow weeds.",
       how: "Worm under a bobber.",
       season: "June beds.",
+      prime: [6],
       sd: "Ponds and park lakes. GFP: a flexible black ear flap and a black spot near the rear of the soft dorsal.",
       limits: sunfishLimit,
     },
@@ -519,6 +534,7 @@ window.CASTSD = {
       habitat: "Current seams and night flats.",
       how: "Cut bait.",
       season: "Summer nights.",
+      prime: [6, 7, 8],
       sd: "Big rivers. GFP: a deeply forked tail, a rounded anal fin, an overhanging upper jaw, and dark spots that are clearest on younger fish.",
       limits: catfishLimit,
     },
@@ -543,6 +559,7 @@ window.CASTSD = {
       habitat: "Cold Hills lakes.",
       how: "Spinners and flies.",
       season: "Spring and fall.",
+      prime: [3, 4, 5, 9, 10, 11],
       sd: "Black Hills. GFP: a pink or red lateral stripe, dark spots over the body and fins, and white gums.",
       limits: troutLimit,
     },
@@ -555,6 +572,7 @@ window.CASTSD = {
       habitat: "Upper Lake Oahe.",
       how: "Downriggers and spoons.",
       season: "July-October.",
+      prime: [7, 8, 9, 10],
       sd: "Oahe only. GFP: black gums at the base of the jaw teeth, and dark spots mostly on the back, dorsal fin, and tail.",
       limits: troutLimit,
     },
@@ -567,6 +585,7 @@ window.CASTSD = {
       habitat: "Deep Pactola.",
       how: "Heavy spoons.",
       season: "Ice-out and late fall.",
+      prime: [4, 5, 10, 11],
       sd: "Pactola. GFP: a dark gray-green body with abundant pale spots.",
       limits: lakeTroutLimit,
     },
@@ -579,6 +598,7 @@ window.CASTSD = {
       habitat: "Open water over points.",
       how: "White jigs.",
       season: "Late spring and summer.",
+      prime: [5, 6, 7, 8],
       sd: "Mainstem reservoirs. GFP: 6 or 7 dark horizontal stripes.",
       limits: whiteBassLimit,
     },
