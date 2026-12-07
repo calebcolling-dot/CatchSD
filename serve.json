@@ -1,0 +1,10 @@
+{
+  "rewrites": [
+    { "source": "/waters/**", "destination": "/index.html" },
+    { "source": "/species/**", "destination": "/index.html" },
+    { "source": "/guide", "destination": "/index.html" },
+    { "source": "/identify", "destination": "/index.html" },
+    { "source": "/log", "destination": "/index.html" },
+    { "source": "/about", "destination": "/index.html" }
+  ]
+}

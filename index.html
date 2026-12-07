@@ -17,14 +17,13 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="CastSD" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-  <link rel="preconnect" href="https://tile.openstreetmap.org" />
-  <link rel="preload" href="./fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="preload" href="./fonts/outfit-latin.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="preload" href="/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/outfit-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
+  <link rel="stylesheet" href="/styles.css" />
   <script>
     try {
       if (JSON.parse(localStorage.getItem("castsd.v1") || "{}").lowLight) {
@@ -50,7 +49,7 @@
     <a class="skip" href="#content">Skip to content</a>
     <header class="topbar">
       <div class="brand">
-        <img class="logo" src="./icon.svg" width="40" height="40" alt="" />
+        <img class="logo" src="/icon.svg" width="40" height="40" alt="" />
         <div>
           <div class="mark">Cast<em>SD</em></div>
           <div class="tagline">Prairie waters</div>
@@ -80,6 +79,7 @@
               </button>
             </div>
             <p id="locate-msg" class="locate-msg" role="status"></p>
+            <p id="offline-status" class="offline-status" role="status"></p>
           </div>
         </div>
         <div class="sheet">
@@ -167,10 +167,14 @@
             <button class="filter-chip on" id="log-released" type="button" aria-pressed="true">Released</button>
           </div>
           <p class="fine">If you keep a fish, confirm the limit in the <a href="https://gfp.sd.gov/UserDocs/nav/FishingHandbook_2026.pdf" target="_blank" rel="noopener">handbook</a> first.</p>
+          <p id="log-limit" class="low-conf" hidden></p>
           <label class="form-field">Note
             <textarea id="log-note" maxlength="500" placeholder="Lure, depth, wind. Optional."></textarea>
           </label>
-          <button class="primary" type="submit">Save entry</button>
+          <div class="id-actions">
+            <button class="primary" id="log-save" type="submit">Save entry</button>
+            <button class="ghost" id="log-cancel" type="button" hidden>Cancel</button>
+          </div>
         </form>
         <div class="log-tools">
           <button class="ghost" id="log-copy" type="button" hidden>Copy log</button>
@@ -202,7 +206,8 @@
           </div>
           <hr class="rule" />
           <p class="prose">Waters and notes are a curated field set, not the complete GFP inventory. Confirm seasons, limits, and access in the <a href="https://gfp.sd.gov/UserDocs/nav/FishingHandbook_2026.pdf" target="_blank" rel="noopener">current handbook</a> at <a href="https://gfp.sd.gov/" target="_blank" rel="noopener">gfp.sd.gov</a>.</p>
-          <p class="prose">Add CastSD to your home screen from the browser share menu for a full-screen app. No account. No ads. Map tiles need a connection. The guide, identifier, saved waters, notes, and catch log stay on this device.</p>
+          <p id="about-offline" class="prose">After one visit with service, CastSD keeps working without a connection: the guide, the waters, and a South Dakota road map saved on this device. Weather links still need service.</p>
+          <p class="prose">Add CastSD to your home screen from the browser share menu for a full-screen app. No account. No ads.</p>
         </div>
       </section>
     </main>
@@ -231,9 +236,10 @@
   </div>
   <aside class="detail" id="detail"></aside>
   <p id="toast" class="toast" role="status"></p>
-  <script src="./vendor/leaflet/leaflet.js" defer></script>
-  <script src="./data.js" defer></script>
-  <script src="./logic.js" defer></script>
-  <script src="./app.js" defer></script>
+  <script src="/vendor/maplibre/maplibre-gl.js" defer></script>
+  <script src="/vendor/maplibre/pmtiles.js" defer></script>
+  <script src="/data.js" defer></script>
+  <script src="/logic.js" defer></script>
+  <script src="/app.js" defer></script>
 </body>
 </html>

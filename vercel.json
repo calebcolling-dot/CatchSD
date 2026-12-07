@@ -1,5 +1,13 @@
 {
   "cleanUrls": true,
+  "rewrites": [
+    { "source": "/waters/:id", "destination": "/" },
+    { "source": "/species/:id", "destination": "/" },
+    { "source": "/guide", "destination": "/" },
+    { "source": "/identify", "destination": "/" },
+    { "source": "/log", "destination": "/" },
+    { "source": "/about", "destination": "/" }
+  ],
   "headers": [
     {
       "source": "/sw.js",
@@ -8,7 +16,20 @@
       ]
     },
     {
-      "source": "/((?!sw\\.js$).*)",
+      "source": "/maps/map.json",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
+      "source": "/maps/(.*\\.pmtiles)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" },
+        { "key": "Accept-Ranges", "value": "bytes" }
+      ]
+    },
+    {
+      "source": "/((?!sw\\.js$|maps/).*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=300" }
       ]

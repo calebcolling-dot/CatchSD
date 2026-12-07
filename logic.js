@@ -337,6 +337,58 @@
     return Array.isArray(species?.prime) && species.prime.includes(month);
   }
 
+  const LIMIT_GROUPS = {
+    walleye: ["walleye", "sauger", "saugeye"],
+    sauger: ["walleye", "sauger", "saugeye"],
+    saugeye: ["walleye", "sauger", "saugeye"],
+    largemouth: ["largemouth", "smallmouth"],
+    smallmouth: ["largemouth", "smallmouth"],
+    crappie: ["crappie", "whitecrappie"],
+    whitecrappie: ["crappie", "whitecrappie"],
+    channelcat: ["channelcat", "flathead"],
+    flathead: ["channelcat", "flathead"],
+    rainbow: ["rainbow", "chinook", "laketrout"],
+    chinook: ["rainbow", "chinook", "laketrout"],
+    laketrout: ["rainbow", "chinook", "laketrout"],
+  };
+
+  function keptLimit(log, speciesList, draft) {
+    if (!draft || !draft.kept || !draft.speciesId || !draft.at) return null;
+    const species = speciesList.find((item) => item.id === draft.speciesId);
+    const daily = species?.limits?.daily;
+    if (typeof daily !== "number") return null;
+    const group = LIMIT_GROUPS[draft.speciesId] || [draft.speciesId];
+    const count =
+      log.filter(
+        (entry) => entry.kept && entry.at === draft.at && group.includes(entry.speciesId) && entry.id !== draft.id
+      ).length + 1;
+    const label = group
+      .map((id) => speciesList.find((item) => item.id === id)?.name || id)
+      .join(" / ");
+    return { over: count > daily, count, daily, label };
+  }
+
+  function moonPhase(date) {
+    const synodic = 29.530588853;
+    const knownNew = Date.UTC(2000, 0, 6, 18, 14, 0);
+    const days = (date.getTime() - knownNew) / 86400000;
+    let age = days % synodic;
+    if (age < 0) age += synodic;
+    const names = [
+      "New moon",
+      "Waxing crescent",
+      "First quarter",
+      "Waxing gibbous",
+      "Full moon",
+      "Waning gibbous",
+      "Last quarter",
+      "Waning crescent",
+    ];
+    const index = Math.round((age / synodic) * 8) % 8;
+    const illumination = (1 - Math.cos((2 * Math.PI * age) / synodic)) / 2;
+    return { age, name: names[index], illumination };
+  }
+
   return {
     CONTRADICTIONS,
     MONTHS,
@@ -355,5 +407,8 @@
     monthName,
     isPrimeMonth,
     sanitizeBackup,
+    keptLimit,
+    moonPhase,
+    LIMIT_GROUPS,
   };
 });
