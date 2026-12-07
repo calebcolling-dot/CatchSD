@@ -1,12 +1,12 @@
 {
   "cleanUrls": true,
   "rewrites": [
-    { "source": "/waters/:id", "destination": "/index.html" },
-    { "source": "/species/:id", "destination": "/index.html" },
-    { "source": "/guide", "destination": "/index.html" },
-    { "source": "/identify", "destination": "/index.html" },
-    { "source": "/log", "destination": "/index.html" },
-    { "source": "/about", "destination": "/index.html" }
+    { "source": "/waters/:id", "destination": "/" },
+    { "source": "/species/:id", "destination": "/" },
+    { "source": "/guide", "destination": "/" },
+    { "source": "/identify", "destination": "/" },
+    { "source": "/log", "destination": "/" },
+    { "source": "/about", "destination": "/" }
   ],
   "headers": [
     {
