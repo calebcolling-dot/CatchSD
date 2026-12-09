@@ -6,7 +6,8 @@
     { "source": "/guide", "destination": "/" },
     { "source": "/identify", "destination": "/" },
     { "source": "/log", "destination": "/" },
-    { "source": "/about", "destination": "/" }
+    { "source": "/about", "destination": "/" },
+    { "source": "/tiles/terrain/:z/:x/:y", "destination": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/:z/:x/:y.png" }
   ],
   "headers": [
     {
@@ -19,6 +20,13 @@
       "source": "/maps/map.json",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
+      "source": "/tiles/terrain/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400" },
+        { "key": "Access-Control-Allow-Origin", "value": "*" }
       ]
     },
     {
