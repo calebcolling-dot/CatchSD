@@ -132,14 +132,25 @@
         <div class="id-panel">
           <p class="kicker">Identification</p>
           <h1 class="panel-title">What is in the net</h1>
-          <p class="prose">Snap a photo, then tap every mark you can see. The matcher counts shared marks. It does not read the photo.</p>
-          <label class="drop" for="photo">
+          <p class="prose">Add a photo for your own reference, then tap the marks you can see. Identify this fish matches those marks. It does not read the photo.</p>
+          <div class="drop" id="drop">
             <img id="preview" alt="" hidden />
             <div id="drop-copy"><strong>Add a photo</strong><p>From the camera or your library. You can drop a photo here too. Stays on this device.</p></div>
-            <input id="photo" type="file" accept="image/*" aria-label="Add a reference photo" />
-          </label>
-          <p id="photo-note" class="photo-note" hidden>For your reference. The photo is not scored.</p>
-          <div class="id-actions"><label class="primary" for="photo">Choose photo</label></div>
+          </div>
+          <p id="photo-note" class="photo-note" hidden></p>
+          <p id="photo-error" class="low-conf" hidden></p>
+          <div class="id-actions" id="photo-pick">
+            <label class="primary" for="photo-camera">Take photo</label>
+            <label class="ghost" for="photo">Choose photo</label>
+          </div>
+          <div class="id-actions" id="photo-ready" hidden>
+            <button class="primary" id="identify-photo" type="button">Identify this fish</button>
+            <label class="ghost" for="photo-camera">Retake</label>
+            <label class="ghost" for="photo">Choose another</label>
+            <button class="ghost" id="photo-remove" type="button">Remove</button>
+          </div>
+          <input id="photo-camera" type="file" accept="image/*" capture="environment" aria-label="Take a photo" />
+          <input id="photo" type="file" accept="image/*" aria-label="Choose a photo" />
           <p class="kicker">Marks on the fish</p>
           <div id="marks"></div>
           <div class="id-actions"><button class="ghost" id="clear-marks" type="button" hidden>Clear marks</button></div>
@@ -235,10 +246,18 @@
     </nav>
   </div>
   <aside class="detail" id="detail"></aside>
+  <dialog id="photo-view">
+    <div class="photo-view-bar">
+      <button class="ghost" id="photo-view-close" type="button">Close</button>
+    </div>
+    <img id="photo-view-img" alt="" />
+    <p id="photo-view-credit"></p>
+  </dialog>
   <p id="toast" class="toast" role="status"></p>
   <script src="/vendor/maplibre/maplibre-gl.js" defer></script>
   <script src="/vendor/maplibre/pmtiles.js" defer></script>
   <script src="/data.js" defer></script>
+  <script src="/species/photos.js" defer></script>
   <script src="/logic.js" defer></script>
   <script src="/app.js" defer></script>
 </body>

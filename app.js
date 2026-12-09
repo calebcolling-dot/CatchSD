@@ -534,6 +534,7 @@ function renderSpeciesDetail(id) {
     <p class="kicker">${escapeHtml(species.group)}</p>
     <h1 id="detail-title">${escapeHtml(species.name)}</h1>
     <p class="latin">${escapeHtml(species.latin)}</p>
+    ${speciesFigure(species)}
     <p class="prose">${escapeHtml(species.sd)}</p>
     <div class="badges">${limitBadge(species)}${primeBadge(species)}</div>
     <div class="grid-facts">
@@ -782,6 +783,38 @@ function renderMarks() {
       .join("");
     return `<section class="mark-group"><h3>${escapeHtml(group)}</h3><div class="marks">${chips}</div></section>`;
   }).join("");
+}
+
+function speciesFigure(species) {
+  const photo = typeof SPECIES_PHOTOS !== "undefined" ? SPECIES_PHOTOS[species.id] : null;
+  if (!photo) return "";
+  const alt = `${species.name} (${species.latin})`;
+  const sizes = "(min-width: 860px) 640px, calc(100vw - 36px)";
+  return `<figure class="species-photo">
+    <button class="species-photo-open" type="button" data-photo="${escapeHtml(species.id)}" aria-label="View the ${escapeHtml(species.name)} photo larger">
+      <picture>
+        <source type="image/avif" srcset="/species/${species.id}-640.avif 640w, /species/${species.id}-1280.avif 1280w" sizes="${sizes}" />
+        <source type="image/webp" srcset="/species/${species.id}-640.webp 640w, /species/${species.id}-1280.webp 1280w" sizes="${sizes}" />
+        <img src="/species/${species.id}.jpg" width="${photo.width}" height="${photo.height}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" />
+      </picture>
+    </button>
+    <figcaption>Photo: ${escapeHtml(photo.credit)}. <a href="${photo.licenseUrl}" target="_blank" rel="noopener">${escapeHtml(photo.license)}</a>. <a href="${photo.source}" target="_blank" rel="noopener">Source</a>.</figcaption>
+  </figure>`;
+}
+
+function openSpeciesPhoto(id) {
+  const species = speciesById(id);
+  const photo = species && typeof SPECIES_PHOTOS !== "undefined" ? SPECIES_PHOTOS[id] : null;
+  const dialog = $("#photo-view");
+  if (!species || !photo || !dialog) return;
+  const image = $("#photo-view-img");
+  image.src = `/species/${id}.jpg`;
+  image.width = photo.width;
+  image.height = photo.height;
+  image.alt = `${species.name} (${species.latin})`;
+  $("#photo-view-credit").innerHTML = `Photo: ${escapeHtml(photo.credit)}. <a href="${photo.licenseUrl}" target="_blank" rel="noopener">${escapeHtml(photo.license)}</a>. <a href="${photo.source}" target="_blank" rel="noopener">Source</a>.`;
+  if (typeof dialog.showModal === "function" && !dialog.open) dialog.showModal();
+  $("#photo-view-close").focus();
 }
 
 function scoreId() {
@@ -1157,19 +1190,81 @@ function toggleFavorite(id) {
   });
 }
 
+function showPhotoError(text) {
+  const error = $("#photo-error");
+  if (!error) return;
+  error.hidden = !text;
+  error.textContent = text || "";
+}
+
 function showPhoto(file) {
   if (!file || !String(file.type || "").startsWith("image/")) {
-    toast("Choose a photo.");
+    showPhotoError("That file is not a photo. Take one or choose an image.");
     return;
   }
+  showPhotoError("");
   if (photoUrl) URL.revokeObjectURL(photoUrl);
   photoUrl = URL.createObjectURL(file);
   const image = $("#preview");
   image.src = photoUrl;
-  image.alt = "Reference photo. Not used for identification.";
+  image.alt = "Your reference photo. It stays on this device and is not analyzed.";
   image.hidden = false;
+  $("#drop").classList.add("has-photo");
   $("#drop-copy").hidden = true;
-  $("#photo-note").hidden = false;
+  const note = $("#photo-note");
+  note.hidden = false;
+  note.textContent = "This photo stays on this device. Tap the marks you can see, then Identify this fish.";
+  $("#photo-pick").hidden = true;
+  $("#photo-ready").hidden = false;
+}
+
+function removePhoto() {
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = null;
+  const image = $("#preview");
+  image.removeAttribute("src");
+  image.alt = "";
+  image.hidden = true;
+  $("#drop").classList.remove("has-photo");
+  $("#drop-copy").hidden = false;
+  $("#photo-note").hidden = true;
+  $("#photo-pick").hidden = false;
+  $("#photo-ready").hidden = true;
+  showPhotoError("");
+  $("#photo").value = "";
+  $("#photo-camera").value = "";
+}
+
+function identifyPhoto() {
+  const button = $("#identify-photo");
+  if (!photoUrl) {
+    showPhotoError("Add a photo first.");
+    return;
+  }
+  showPhotoError("");
+  button.disabled = true;
+  button.textContent = "Identifying…";
+  window.setTimeout(() => {
+    try {
+      const box = $("#id-result");
+      if (!state.marks.size) {
+        box.classList.add("show");
+        box.innerHTML = `<p class="kicker">Next step</p>
+          <h2 class="result-title">Tap the marks you can see</h2>
+          <p class="prose">The photo is a reference on this device. It is not analyzed. Select the marks below, then tap Identify this fish again.</p>`;
+        $("#marks")?.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" });
+        $("#marks button")?.focus();
+      } else {
+        scoreId();
+        box.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "nearest" });
+      }
+    } catch (error) {
+      showPhotoError("That did not finish. Try the photo again.");
+    } finally {
+      button.disabled = false;
+      button.textContent = "Identify this fish";
+    }
+  }, 180);
 }
 
 function onLocate() {
@@ -1586,10 +1681,18 @@ function bind() {
     const file = event.dataTransfer?.files?.[0];
     if (file) showPhoto(file);
   });
-  $("#photo").addEventListener("change", (event) => {
+  const usePhoto = (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (file) showPhoto(file);
+  };
+  $("#photo").addEventListener("change", usePhoto);
+  $("#photo-camera").addEventListener("change", usePhoto);
+  $("#photo-remove").addEventListener("click", removePhoto);
+  $("#identify-photo").addEventListener("click", identifyPhoto);
+  $("#photo-view-close").addEventListener("click", () => $("#photo-view").close());
+  $("#photo-view").addEventListener("click", (event) => {
+    if (event.target === $("#photo-view")) $("#photo-view").close();
   });
 
   $("#detail").addEventListener("click", (event) => {
@@ -1625,6 +1728,11 @@ function bind() {
     if (event.target.closest("[data-copy-coord]") && panelId) {
       const water = waterById(panelId);
       if (water) copyText(coordText(water), "Coordinates copied");
+      return;
+    }
+    const photo = event.target.closest("[data-photo]");
+    if (photo) {
+      openSpeciesPhoto(photo.dataset.photo);
       return;
     }
     const log = event.target.closest("[data-log-water]");

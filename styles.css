@@ -795,15 +795,36 @@ body.card-open .maplibregl-control-container {
   background: rgba(122, 163, 154, 0.16);
 }
 
-.drop img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.drop.has-photo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  max-height: 320px;
+  padding: 8px;
+  background: #1a2420;
 }
 
-.drop input { display: none; }
+.drop img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 280px;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+.drop img[hidden] { display: none; }
+
+#photo,
+#photo-camera {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
 
 .photo-note {
   font-size: 0.9rem;
@@ -811,7 +832,65 @@ body.card-open .maplibregl-control-container {
   margin: 8px 0 0;
 }
 
-.photo-note[hidden] { display: none; }
+.photo-note[hidden],
+#photo-pick[hidden],
+#photo-ready[hidden],
+#photo-error[hidden] { display: none; }
+
+.species-photo { margin: 12px 0 16px; }
+
+.species-photo-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: #1a2420;
+  border-radius: 16px;
+  cursor: zoom-in;
+}
+
+.species-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+  background: #1a2420;
+}
+
+.species-photo figcaption {
+  margin-top: 8px;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+#photo-view {
+  width: min(960px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  border: 0;
+  border-radius: 16px;
+  padding: 12px;
+  background: #1a2420;
+  color: #efe6d4;
+}
+
+#photo-view::backdrop { background: rgba(16, 22, 20, 0.78); }
+
+.photo-view-bar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
+#photo-view img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 78vh;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #101614;
+}
+
+#photo-view p { margin: 10px 4px 4px; font-size: 0.85rem; line-height: 1.4; }
+
+#photo-view a { color: #efe6d4; }
 
 .id-actions,
 .log-tools {

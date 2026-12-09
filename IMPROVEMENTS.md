@@ -55,6 +55,8 @@ Waters and limits are still a field set, not the full GFP inventory. Seasons in 
 35. **Edit a catch-log entry, and a daily-limit check.** Walleye, sauger, and saugeye count together, as do the bass pair, the crappies, the catfish, and the trout and salmon. The warning names the notebook limit and still lets you save. **M. Done.**
 36. **A real address for each lake and species** (`/waters/oahe`, `/species/walleye`) plus `/guide`, `/identify`, `/log`, and `/about`. Old `#water-` links still open. **M. Done.**
 37. **A maskable home-screen icon** with the mark inset on the dark background, separate from the regular icon. **S. Done.**
+38. **A photo on each species card.** Public-domain U.S. Fish and Wildlife Service, U.S. Geological Survey, and two openly licensed Wikimedia photos. The card shows the photographer and the license. Tap the photo for a larger view. AVIF and WebP are offered, with a JPEG fallback, and the photos are saved with the app for offline use. Credits are in `SPECIES_PHOTOS.md`. **M. Done.**
+39. **The identifier photo fits, and it can be submitted.** The preview stays inside a fixed height with the whole picture visible. Take photo, Choose photo, Identify this fish, Retake, and Remove are on the screen. With no marks selected, Identify explains the next step. With marks selected, it shows the match. The photo is still not analyzed. **S. Done.**
 
 ## Proposed
 
@@ -62,7 +64,7 @@ These still need a data project or a design choice.
 
 1. **The rest of the public waters.** Seventeen waters is a field set. More GFP waters belong here only with a source and coordinates checked the way the Mitchell-area lakes were. **L. Proposed.**
 2. **Drawings for the field marks.** The identifier is stronger if each mark sits next to a simple original drawing. **M. Proposed.**
-3. **A real reading of the photo.** The honest next step is an on-device model. Until that exists, the matcher should keep saying it does not read the photo. **L. Proposed.**
+3. **A real reading of the photo.** Identify this fish now runs after the photo is added, and it still matches the marks you tap. An on-device model that reads the picture is a separate project. **L. Proposed.**
 4. **Lake levels, drawdowns, and stocking.** These need a source that is allowed to be republished and that someone updates. **L. Proposed.**
 5. **Aerial photos.** The saved map is roads, water, and towns, which is what you can carry offline. Satellite imagery is a different, much larger file with its own license. **L. Proposed.**
 6. **White crappie on waters.** The guide has the species, and no water lists it, because the public-waters notes often say only “crappie.” **S, once a source is chosen. Proposed.**
