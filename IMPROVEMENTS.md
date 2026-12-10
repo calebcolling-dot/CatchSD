@@ -58,6 +58,8 @@ Waters and limits are still a field set, not the full GFP inventory. Seasons in 
 39. **Smoother map and screens.** Lake markers are drawn on the map canvas instead of as separate page buttons. Search no longer redraws the list when the results did not change. Mark taps update one chip instead of rebuilding the identifier. Shadows, the filter fade, and tap delay were lightened so scrolling and tapping stay responsive. **M. Done.**
 40. **Map and Satellite.** Satellite uses USGS National Map imagery (public domain). Terrain and an optional tilt use AWS/Mapzen elevation tiles (CC BY 4.0). Viewed satellite tiles are cached. Each lake can save a bounded satellite patch, and that patch can be deleted. The plain map stays fully offline. Esri imagery is not used. **L. Done.**
 41. **A phone bottom sheet for the water list.** Collapsed, half, and expanded snaps, a grab handle, tap-to-cycle, and a drag down from the top of the list. A lake marker opens that lake’s card in the sheet at half height. The desktop side panel stays put. **M. Done.**
+42. **A photo on each species card.** Public-domain U.S. Fish and Wildlife Service, U.S. Geological Survey, and two openly licensed Wikimedia photos. The card shows the photographer and the license. Tap the photo for a larger view. AVIF and WebP are offered, with a JPEG fallback, and the photos are saved with the app for offline use. Credits are in `SPECIES_PHOTOS.md`. **M. Done.**
+43. **The identifier photo fits, and it can be submitted.** The preview stays inside a fixed height with the whole picture visible. Take photo, Choose photo, Identify this fish, Retake, and Remove are on the screen. With no marks selected, Identify explains the next step. With marks selected, it shows the match. The photo is still not analyzed. **S. Done.**
 
 ## Proposed
 
@@ -65,7 +67,7 @@ These still need a data project or a design choice.
 
 1. **The rest of the public waters.** Seventeen waters is a field set. More GFP waters belong here only with a source and coordinates checked the way the Mitchell-area lakes were. **L. Proposed.**
 2. **Drawings for the field marks.** The identifier is stronger if each mark sits next to a simple original drawing. **M. Proposed.**
-3. **A real reading of the photo.** The honest next step is an on-device model. Until that exists, the matcher should keep saying it does not read the photo. **L. Proposed.**
+3. **A real reading of the photo.** Identify this fish now runs after the photo is added, and it still matches the marks you tap. An on-device model that reads the picture is a separate project. **L. Proposed.**
 4. **Lake levels, drawdowns, and stocking.** These need a source that is allowed to be republished and that someone updates. **L. Proposed.**
 5. **A whole-state satellite pack.** Viewed tiles and a per-lake save are in. Preloading high-resolution imagery for all of South Dakota would be a much larger download. **L. Proposed.**
 6. **White crappie on waters.** The guide has the species, and no water lists it, because the public-waters notes often say only “crappie.” **S, once a source is chosen. Proposed.**
