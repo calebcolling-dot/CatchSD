@@ -2,6 +2,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 const MITCHELL = { lat: 43.71, lng: -98.03, zoom: 9 };
+const USA = { lat: 39.5, lng: -98.35, zoom: 3.4 };
 const MARK_GROUPS = ["Body", "Fins & tail", "Mouth & head", "Eye"];
 const STORE_KEY = "castsd.v1";
 const SESSION_KEY = "castsd.session";
@@ -373,6 +374,7 @@ function hidePanel() {
   panel.innerHTML = "";
   panelKind = null;
   panelId = null;
+  hideSheetCard();
   setCardOpen(false);
   setTitle("");
   refreshMap();
@@ -457,11 +459,12 @@ function moonLine() {
   return `Moon: ${escapeHtml(moon.name)}, about ${lit}% lit.`;
 }
 
-function renderWater(id) {
+function renderWater(id, target) {
   const water = waterById(id);
-  const panel = $("#detail");
+  const panel = target || $("#detail");
+  const embedded = Boolean(target);
   if (!water) {
-    hidePanel();
+    if (!embedded) hidePanel();
     return;
   }
   panelKind = "water";
@@ -469,9 +472,11 @@ function renderWater(id) {
   const miles = state.origin ? formatMiles(milesBetween(state.origin, water)) : "";
   const alert = water.alert ? `<p class="alert-banner">${escapeHtml(water.alert)}</p>` : "";
   const access = water.access ? `<div class="fact"><b>Public access</b>${escapeHtml(water.access)}</div>` : "";
-  panel.classList.add("open");
-  setCardOpen(true);
-  setTitle(water.name);
+  if (!embedded) {
+    panel.classList.add("open");
+    setCardOpen(true);
+    setTitle(water.name);
+  }
   panel.innerHTML = `
     <div class="detail-bar">
       <button class="back" type="button">Back</button>
@@ -506,8 +511,10 @@ function renderWater(id) {
       <a class="ghost" href="${directionsUrl(water)}" target="_blank" rel="noopener">Directions</a>
       <a class="ghost" href="${weatherUrl(water)}" target="_blank" rel="noopener">Weather</a>
       <button class="ghost" type="button" data-log-water="${escapeHtml(water.id)}">Log a catch</button>
+      <button class="ghost" type="button" data-save-sat="${escapeHtml(water.id)}">${satelliteButtonLabel(water)}</button>
     </div>`;
-  focusPanel();
+  if (!embedded) focusPanel();
+  else panel.querySelector(".back")?.focus();
 }
 
 function renderSpeciesDetail(id) {
@@ -552,12 +559,25 @@ function renderSpeciesDetail(id) {
 }
 
 function renderPanel(kind, id) {
+  if (kind === "water" && sheetEnabled()) {
+    showSheetWater(id);
+    return;
+  }
   rememberFocus();
   if (kind === "water") renderWater(id);
   else renderSpeciesDetail(id);
 }
 
 function openPanel(kind, id) {
+  if (kind === "water" && sheetEnabled()) {
+    showSheetWater(id);
+    const current = history.state;
+    if (!current || current.castsd !== kind || current.id !== id) {
+      const depth = (current && current.depth ? current.depth : 0) + 1;
+      history.pushState({ castsd: kind, id, depth, view: "map", sheet: true }, "", pathForPanel(kind, id));
+    }
+    return;
+  }
   renderPanel(kind, id);
   const current = history.state;
   if (!current || current.castsd !== kind || current.id !== id) {
@@ -585,6 +605,7 @@ function closePanelFromUI() {
 }
 
 function showOnMap(id) {
+  if (sheetEnabled()) snapSheet("collapsed", true);
   pendingMapId = id;
   const depth = history.state?.depth || 0;
   if (depth > 0) {
@@ -606,10 +627,17 @@ function focusWater(id) {
   window.setTimeout(() => {
     if (!map) return;
     map.resize();
+    let opened = false;
+    const open = () => {
+      if (opened || !map) return;
+      opened = true;
+      openMapPopup(water.lng, water.lat, popupHtml(water), (button) => {
+        button.onclick = () => openPanel("water", water.id);
+      });
+    };
+    map.once("moveend", open);
     moveMap(water.lng, water.lat, 12);
-    openMapPopup(water.lng, water.lat, popupHtml(water), (button) => {
-      button.onclick = () => openPanel("water", water.id);
-    });
+    if (!map.isMoving()) open();
   }, 60);
 }
 
@@ -648,7 +676,7 @@ function scheduleFit() {
     const animate = !prefersReduced();
     if (!filtersActive()) {
       if (state.origin) moveMap(state.origin.lng, state.origin.lat, Math.max(map.getZoom(), 9));
-      else moveMap(MITCHELL.lng, MITCHELL.lat, MITCHELL.zoom);
+      else moveMap(USA.lng, USA.lat, USA.zoom);
       return;
     }
     fitWaters(filteredWaters());
@@ -662,9 +690,22 @@ function emptyWatersHtml() {
   return `<p class="empty">No waters match. <button type="button" class="text-btn" data-clear-filters>Clear filters</button></p>`;
 }
 
+let waterListKey = "";
+
 function renderWaters() {
   const list = filteredWaters();
   $("#water-count").textContent = plural(list.length, "water", "waters");
+  const origin = state.origin ? `${state.origin.lat.toFixed(3)},${state.origin.lng.toFixed(3)}` : "";
+  const stars = store.favorites.join(",");
+  const nextKey = `${origin}|${state.sort}|${stars}|${list.map((water) => water.id).join(",")}`;
+  if (nextKey !== waterListKey) {
+    waterListKey = nextKey;
+    paintWaterList(list);
+  }
+  syncMarkers(list);
+}
+
+function paintWaterList(list) {
   if (!list.length) {
     $("#water-list").innerHTML = emptyWatersHtml();
   } else {
@@ -692,7 +733,6 @@ function renderWaters() {
       })
       .join("");
   }
-  syncMarkers(list);
 }
 
 function closeMapPopup() {
@@ -721,33 +761,25 @@ function nudgePopup() {
   if (overlap > 0) map.panBy([0, -overlap], { duration: prefersReduced() ? 0 : 200 });
 }
 
+function watersGeoJSON(list) {
+  return {
+    type: "FeatureCollection",
+    features: list.map((water) => ({
+      type: "Feature",
+      id: water.id,
+      properties: { id: water.id, name: water.name },
+      geometry: { type: "Point", coordinates: [water.lng, water.lat] },
+    })),
+  };
+}
+
 function syncMarkers(list) {
-  if (!map) return;
+  if (!map || !map.getSource("waters")) return;
   const origin = state.origin ? `${state.origin.lat.toFixed(3)},${state.origin.lng.toFixed(3)}` : "";
   const nextKey = `${origin}|${list.map((water) => water.id).join(",")}`;
   if (nextKey === markerKey) return;
   markerKey = nextKey;
-  markers.forEach((marker) => marker.remove());
-  markers = [];
-  markerById.clear();
-  list.forEach((water) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "map-pin";
-    button.setAttribute("aria-label", water.name);
-    const marker = new maplibregl.Marker({ element: button, anchor: "center" })
-      .setLngLat([water.lng, water.lat])
-      .addTo(map);
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      openMapPopup(water.lng, water.lat, popupHtml(water), (go) => {
-        go.onclick = () => openPanel("water", water.id);
-      });
-    });
-    markers.push(marker);
-    markerById.set(water.id, marker);
-  });
+  map.getSource("waters").setData(watersGeoJSON(list));
 }
 
 function renderSpecies() {
@@ -868,31 +900,22 @@ function hideMapMessage() {
 }
 
 function placeHereMarker() {
-  if (!map || !state.origin) return;
-  if (hereMarker) hereMarker.remove();
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "map-pin here";
-  button.setAttribute("aria-label", "Your location");
-  hereMarker = new maplibregl.Marker({ element: button, anchor: "center" })
-    .setLngLat([state.origin.lng, state.origin.lat])
-    .addTo(map);
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    openMapPopup(state.origin.lng, state.origin.lat, `<p class="popup-name">You are here</p>`);
-  });
+  if (!map || !map.getSource("here")) return;
+  const features = state.origin
+    ? [{ type: "Feature", geometry: { type: "Point", coordinates: [state.origin.lng, state.origin.lat] }, properties: {} }]
+    : [];
+  map.getSource("here").setData({ type: "FeatureCollection", features });
 }
 
 function mapStyle(fileUrl) {
-  const road = ["match", ["get", "class"], "motorway", "#8d7350", "trunk", "#8d7350", "primary", "#9a7b4a", "secondary", "#6e655c", "tertiary", "#6e655c", "#a3988c"];
+  const road = ["match", ["get", "class"], "motorway", "#8a5a32", "trunk", "#8a5a32", "primary", "#6e4e2e", "secondary", "#5c564e", "tertiary", "#5c564e", "#7a7268"];
   const labelLayout = {
     "text-font": ["Outfit Regular"],
     "text-field": ["coalesce", ["get", "name_en"], ["get", "name"]],
   };
   const labelPaint = {
     "text-color": "#1a2420",
-    "text-halo-color": "#efe6d4",
+    "text-halo-color": "rgba(239, 230, 212, 0.92)",
     "text-halo-width": 1.2,
   };
   return {
@@ -900,26 +923,93 @@ function mapStyle(fileUrl) {
     name: "CastSD",
     glyphs: `${location.origin}/maps/glyphs/{fontstack}/{range}.pbf`,
     sources: {
+      us: { type: "geojson", data: `${location.origin}/maps/us-context.geojson` },
       sd: {
         type: "vector",
         url: `pmtiles://${fileUrl}`,
         attribution: '&copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       },
+      usgs: {
+        type: "raster",
+        tiles: ["https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256,
+        maxzoom: 16,
+        attribution: 'Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS National Map</a> (public domain)',
+      },
+      terrain: {
+        type: "raster-dem",
+        tiles: [`${location.origin}/tiles/terrain/{z}/{x}/{y}`],
+        encoding: "terrarium",
+        tileSize: 256,
+        maxzoom: 12,
+        attribution: 'Terrain: <a href="https://registry.opendata.aws/terrain-tiles/">AWS Terrain Tiles</a> (CC BY 4.0)',
+      },
     },
     layers: [
-      { id: "background", type: "background", paint: { "background-color": "#e4eadf" } },
-      { id: "landcover", type: "fill", source: "sd", "source-layer": "landcover", paint: { "fill-color": "#c9d5bf", "fill-opacity": 0.7 } },
-      { id: "landuse", type: "fill", source: "sd", "source-layer": "landuse", paint: { "fill-color": "#ddd4c4", "fill-opacity": 0.45 } },
-      { id: "park", type: "fill", source: "sd", "source-layer": "park", paint: { "fill-color": "#c5d4bc", "fill-opacity": 0.8 } },
-      { id: "water", type: "fill", source: "sd", "source-layer": "water", filter: ["==", "$type", "Polygon"], paint: { "fill-color": "#7aa39a" } },
-      { id: "waterway", type: "line", source: "sd", "source-layer": "waterway", paint: { "line-color": "#5d8f86", "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.4, 14, 2.4] } },
-      { id: "roads", type: "line", source: "sd", "source-layer": "transportation", filter: ["==", "$type", "LineString"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": road, "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.3, 10, 1.4, 14, 4.5] } },
-      { id: "buildings", type: "fill", source: "sd", "source-layer": "building", minzoom: 13, paint: { "fill-color": "#efe6d4", "fill-outline-color": "#c4b49a" } },
+      { id: "background", type: "background", paint: { "background-color": "#c5d6de" } },
+      { id: "us-land", type: "fill", source: "us", filter: ["==", ["get", "layer"], "land"], paint: { "fill-color": "#e7eee2" } },
+      { id: "us-lakes", type: "fill", source: "us", filter: ["==", ["get", "layer"], "lake"], paint: { "fill-color": "#3f7f8c" } },
+      { id: "us-rivers", type: "line", source: "us", filter: ["==", ["get", "layer"], "river"], paint: { "line-color": "#3f7f8c", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.4, 7, 1.6] } },
+      { id: "landcover", type: "fill", source: "sd", "source-layer": "landcover", paint: { "fill-color": "#d5e2cc", "fill-opacity": 0.85 } },
+      { id: "landuse", type: "fill", source: "sd", "source-layer": "landuse", paint: { "fill-color": "#e4dcc8", "fill-opacity": 0.55 } },
+      { id: "park", type: "fill", source: "sd", "source-layer": "park", paint: { "fill-color": "#c5d6b4" } },
+      { id: "water", type: "fill", source: "sd", "source-layer": "water", filter: ["==", "$type", "Polygon"], paint: { "fill-color": "#1f6f82" } },
+      { id: "waterway", type: "line", source: "sd", "source-layer": "waterway", paint: { "line-color": "#1a6274", "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.6, 14, 3] } },
+      { id: "hillshade", type: "hillshade", source: "terrain", layout: { visibility: "none" }, paint: { "hillshade-exaggeration": 0.45, "hillshade-shadow-color": "#2c3a34", "hillshade-highlight-color": "#fff8ea", "hillshade-accent-color": "#6a7a62" } },
+      { id: "satellite", type: "raster", source: "usgs", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
+      { id: "roads", type: "line", source: "sd", "source-layer": "transportation", filter: ["==", "$type", "LineString"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": road, "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.4, 10, 1.6, 14, 5] } },
+      { id: "buildings", type: "fill", source: "sd", "source-layer": "building", minzoom: 13, paint: { "fill-color": "#f4ecda", "fill-outline-color": "#b7a88a" } },
+      { id: "us-states", type: "line", source: "us", filter: ["==", ["get", "layer"], "state"], paint: { "line-color": "#24312c", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.6, 6, 1.8] } },
+      { id: "us-state-names", type: "symbol", source: "us", filter: ["==", ["get", "layer"], "state"], minzoom: 3, maxzoom: 7, layout: { ...labelLayout, "text-field": ["get", "name"], "text-size": ["interpolate", ["linear"], ["zoom"], 3, 10, 6, 14] }, paint: labelPaint },
+      { id: "us-cities", type: "symbol", source: "us", filter: ["==", ["get", "layer"], "city"], minzoom: 4, maxzoom: 8, layout: { ...labelLayout, "text-field": ["get", "name"], "text-size": 12 }, paint: labelPaint },
       { id: "road-names", type: "symbol", source: "sd", "source-layer": "transportation_name", minzoom: 12, layout: { ...labelLayout, "symbol-placement": "line", "text-size": 12 }, paint: labelPaint },
-      { id: "water-names", type: "symbol", source: "sd", "source-layer": "water_name", minzoom: 8, layout: { ...labelLayout, "text-size": 13, "text-max-width": 8 }, paint: labelPaint },
-      { id: "places", type: "symbol", source: "sd", "source-layer": "place", minzoom: 6, layout: { ...labelLayout, "text-size": ["interpolate", ["linear"], ["zoom"], 6, 11, 12, 16], "text-anchor": "top", "text-offset": [0, 0.2] }, paint: labelPaint },
+      { id: "water-names", type: "symbol", source: "sd", "source-layer": "water_name", minzoom: 7, layout: { ...labelLayout, "text-size": ["interpolate", ["linear"], ["zoom"], 7, 11, 12, 16], "text-max-width": 8 }, paint: { ...labelPaint, "text-color": "#08343c" } },
+      { id: "places", type: "symbol", source: "sd", "source-layer": "place", minzoom: 6, layout: { ...labelLayout, "text-size": ["interpolate", ["linear"], ["zoom"], 6, 11, 12, 16] }, paint: labelPaint },
     ],
   };
+}
+
+const VECTOR_FOR_MAP = ["us-land", "us-lakes", "us-rivers", "landcover", "landuse", "park", "water", "waterway", "roads", "buildings"];
+
+function applyBasemap() {
+  if (!map) return;
+  if (!map.isStyleLoaded()) {
+    if (!applyBasemap.pending) {
+      applyBasemap.pending = true;
+      map.once("idle", () => {
+        applyBasemap.pending = false;
+        applyBasemap();
+      });
+    }
+    return;
+  }
+  const satellite = state.basemap === "satellite";
+  VECTOR_FOR_MAP.forEach((id) => {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", satellite ? "none" : "visible");
+  });
+  if (map.getLayer("satellite")) map.setLayoutProperty("satellite", "visibility", satellite ? "visible" : "none");
+  if (map.getLayer("hillshade")) map.setLayoutProperty("hillshade", "visibility", state.terrain && !satellite ? "visible" : "none");
+  $("#basemap-map").classList.toggle("on", !satellite);
+  $("#basemap-satellite").classList.toggle("on", satellite);
+  $("#basemap-map").setAttribute("aria-pressed", satellite ? "false" : "true");
+  $("#basemap-satellite").setAttribute("aria-pressed", satellite ? "true" : "false");
+  $("#terrain-toggle").classList.toggle("on", Boolean(state.terrain));
+  $("#terrain-toggle").setAttribute("aria-pressed", state.terrain ? "true" : "false");
+  try {
+    if (state.terrain) {
+      map.setTerrain({ source: "terrain", exaggeration: 1.15 });
+      if (!prefersReduced() && Math.abs(map.getPitch() - (satellite ? 50 : 35)) > 1) {
+        map.easeTo({ pitch: satellite ? 50 : 35, duration: 350 });
+      }
+    } else if (map.getPitch() > 0) {
+      map.setTerrain(null);
+      map.easeTo({ pitch: 0, duration: prefersReduced() ? 0 : 250 });
+    } else {
+      map.setTerrain(null);
+    }
+  } catch (error) {
+    /* Elevation tiles are optional. The flat map still works. */
+  }
 }
 
 function initMap() {
@@ -931,22 +1021,66 @@ function initMap() {
   map = new maplibregl.Map({
     container: "map",
     style: mapStyle(`${location.origin}/maps/south-dakota.pmtiles`),
-    center: [MITCHELL.lng, MITCHELL.lat],
-    zoom: MITCHELL.zoom,
+    center: [USA.lng, USA.lat],
+    zoom: USA.zoom,
     maxZoom: 16,
+    maxPitch: 60,
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     attributionControl: true,
-    fadeDuration: prefersReduced() ? 0 : 250,
+    fadeDuration: 0,
+    refreshExpiredTiles: false,
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false, visualizePitch: false }), "bottom-right");
   map.once("load", () => {
+    map.addSource("waters", { type: "geojson", data: watersGeoJSON([]) });
+    map.addSource("here", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({
+      id: "water-hit",
+      type: "circle",
+      source: "waters",
+      paint: { "circle-radius": 18, "circle-color": "#000000", "circle-opacity": 0 },
+    });
+    map.addLayer({
+      id: "water-points",
+      type: "circle",
+      source: "waters",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 4, 8, 6, 14, 8],
+        "circle-color": "#c4a574",
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#1a2420",
+      },
+    });
+    map.addLayer({
+      id: "here-point",
+      type: "circle",
+      source: "here",
+      paint: {
+        "circle-radius": 7,
+        "circle-color": "#7aa39a",
+        "circle-stroke-width": 3,
+        "circle-stroke-color": "#efe6d4",
+      },
+    });
+    map.on("click", "water-hit", (event) => {
+      const feature = event.features && event.features[0];
+      if (!feature) return;
+      openPanel("water", feature.properties.id);
+    });
+    map.on("mouseenter", "water-hit", () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", "water-hit", () => { map.getCanvas().style.cursor = ""; });
     mapReady = true;
     hideMapMessage();
     renderWaters();
     placeHereMarker();
+    applyBasemap();
     if (state.origin && !filtersActive()) moveMap(state.origin.lng, state.origin.lat, 9);
     else if (filtersActive()) scheduleFit();
+    if (sheetEnabled()) snapSheet(state.sheetSnap || "half", false);
   });
-  map.on("error", () => {
+  map.on("error", (event) => {
+    const source = event && (event.sourceId || event.error?.sourceId);
+    if (source === "terrain" || source === "usgs") return;
     if (mapReady) return;
     showMapMessage(mapSaved ? "The saved map did not open. The water list still works." : "The map is still saving on this device. The water list works now.");
   });
@@ -1374,11 +1508,12 @@ function restoreFromLocation() {
 function describeOffline(meta, stateName) {
   const waters = CASTSD.waters.length;
   const zoom = meta?.maxZoom || 14;
+  const mb = meta ? Math.round(((meta.bytes || 0) + (meta.contextBytes || 0)) / 1e6) : 77;
   if (stateName === "ready") {
-    return `Ready offline. This device has the guide, ${waters} waters, and the South Dakota road map through zoom ${zoom}. Weather links still need service.`;
+    return `Ready offline. About ${mb} MB on this device: a light map of the United States and detailed South Dakota through zoom ${zoom}. Satellite photos are saved only for lakes you choose. Weather links need service.`;
   }
   if (stateName === "offline") {
-    return `You are offline. The saved guide, ${waters} waters, and South Dakota map still work. Weather links need service.`;
+    return `You are offline. The saved United States map, detailed South Dakota, and ${waters} waters still work. Weather links need service.`;
   }
   if (stateName === "missing") {
     return "You are offline, and the map has not been saved on this device yet. The guide and water notes still work.";
@@ -1388,9 +1523,9 @@ function describeOffline(meta, stateName) {
 
 function showOfflineStatus(text) {
   const short = text.startsWith("Ready offline")
-    ? "Ready offline. South Dakota map saved through zoom 14."
+    ? "Ready offline. US context and South Dakota are saved."
     : text.startsWith("You are offline. The saved")
-      ? "Offline. Saved guide and South Dakota map still work."
+      ? "Offline. Saved US and South Dakota maps still work."
       : text;
   $("#offline-status").textContent = short;
   const about = $("#about-offline");
@@ -1546,6 +1681,283 @@ function isTyping(el) {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
 }
 
+function sheetEnabled() {
+  return window.matchMedia("(max-width: 859px)").matches;
+}
+
+function safeBottom() {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;bottom:0;padding-bottom:env(safe-area-inset-bottom)";
+  return 0;
+}
+
+function sheetHeights() {
+  const view = document.querySelector('.view[data-view="map"]');
+  const height = view ? view.clientHeight : window.innerHeight;
+  const keyboard = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--keyboard")) || 0;
+  return {
+    collapsed: 108,
+    half: Math.round(height * 0.46),
+    expanded: Math.max(160, height - 72 - keyboard),
+  };
+}
+
+function sheetShift(snap) {
+  const heights = sheetHeights();
+  return Math.max(0, heights.expanded - heights[snap]);
+}
+
+function snapSheet(snap, animate) {
+  if (!sheetEnabled()) return;
+  state.sheetSnap = snap;
+  const sheet = $("#water-sheet");
+  if (!sheet) return;
+  const shift = sheetShift(snap);
+  const visible = sheetHeights().expanded - shift;
+  sheet.classList.toggle("is-anim", Boolean(animate));
+  sheet.classList.remove("is-dragging");
+  sheet.style.transform = `translate3d(0, ${shift}px, 0)`;
+  document.documentElement.style.setProperty("--sheet-visible", `${visible}px`);
+  document.documentElement.style.setProperty("--sheet-shift", `${shift}px`);
+  if (map) map.setPadding({ top: 64, bottom: visible, left: 0, right: 0 });
+}
+
+function hideSheetCard() {
+  const card = $("#sheet-card");
+  const list = $("#sheet-list");
+  if (card) {
+    card.hidden = true;
+    card.innerHTML = "";
+  }
+  if (list) list.hidden = false;
+}
+
+function showSheetWater(id) {
+  const card = $("#sheet-card");
+  const list = $("#sheet-list");
+  if (!card || !list) return;
+  list.hidden = true;
+  card.hidden = false;
+  renderWater(id, card);
+  snapSheet("half", true);
+}
+
+function bindSheet() {
+  const grab = $("#sheet-grab");
+  const body = $("#sheet-body");
+  const handle = $("#sheet-handle");
+  if (!grab || !body) return;
+  let drag = null;
+  let suppressClick = false;
+
+  function currentShift() {
+    const sheet = $("#water-sheet");
+    const match = /translate3d\(\s*0(?:px)?,\s*([-\d.]+)px/.exec(sheet.style.transform || "");
+    return match ? Number(match[1]) : sheetShift(state.sheetSnap || "half");
+  }
+
+  function moveTo(y) {
+    const max = sheetShift("collapsed");
+    const next = Math.min(max, Math.max(0, y));
+    const sheet = $("#water-sheet");
+    sheet.classList.add("is-dragging");
+    sheet.classList.remove("is-anim");
+    sheet.style.transform = `translate3d(0, ${next}px, 0)`;
+    const visible = sheetHeights().expanded - next;
+    document.documentElement.style.setProperty("--sheet-visible", `${visible}px`);
+  }
+
+  function finish(projected) {
+    const points = ["expanded", "half", "collapsed"].map((name) => ({ name, y: sheetShift(name) }));
+    points.sort((a, b) => Math.abs(a.y - projected) - Math.abs(b.y - projected));
+    snapSheet(points[0].name, true);
+  }
+
+  function startDrag(event, fromList) {
+    drag = {
+      id: event.pointerId,
+      y: event.clientY,
+      shift: currentShift(),
+      lastY: event.clientY,
+      lastT: performance.now(),
+      velocity: 0,
+      fromList,
+      armed: !fromList,
+    };
+  }
+
+  grab.addEventListener("pointerdown", (event) => {
+    if (!sheetEnabled()) return;
+    grab.setPointerCapture(event.pointerId);
+    startDrag(event, false);
+  });
+  grab.addEventListener("pointermove", (event) => {
+    if (!drag || drag.id !== event.pointerId || drag.fromList) return;
+    const now = performance.now();
+    drag.velocity = (event.clientY - drag.lastY) / Math.max(1, now - drag.lastT);
+    drag.lastY = event.clientY;
+    drag.lastT = now;
+    if (Math.abs(event.clientY - drag.y) > 6) suppressClick = true;
+    moveTo(drag.shift + (event.clientY - drag.y));
+  });
+  function endDrag(event) {
+    if (!drag || drag.id !== event.pointerId) return;
+    const moved = Math.abs(event.clientY - drag.y) > 6;
+    const armed = drag.armed;
+    const fromList = drag.fromList;
+    const shift = currentShift();
+    const projected = shift + drag.velocity * 160;
+    drag = null;
+    if (fromList && !armed) return;
+    if (!fromList && !moved) {
+      suppressClick = true;
+      const order = ["collapsed", "half", "expanded"];
+      const index = order.indexOf(state.sheetSnap || "half");
+      snapSheet(order[(index + 1) % order.length], true);
+      return;
+    }
+    suppressClick = true;
+    finish(projected);
+  }
+  grab.addEventListener("pointerup", endDrag);
+  grab.addEventListener("pointercancel", endDrag);
+
+  handle.addEventListener("click", () => {
+    if (!sheetEnabled()) return;
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    const order = ["collapsed", "half", "expanded"];
+    const index = order.indexOf(state.sheetSnap || "half");
+    snapSheet(order[(index + 1) % order.length], true);
+  });
+
+  body.addEventListener("pointerdown", (event) => {
+    if (!sheetEnabled() || body.scrollTop > 1) return;
+    if (event.target.closest("input, select, textarea, button, a")) return;
+    startDrag(event, true);
+  });
+  body.addEventListener("pointermove", (event) => {
+    if (!drag || drag.id !== event.pointerId || !drag.fromList) return;
+    const dy = event.clientY - drag.y;
+    if (!drag.armed) {
+      if (dy < 10 || body.scrollTop > 1) return;
+      drag.armed = true;
+      body.setPointerCapture(event.pointerId);
+    }
+    const now = performance.now();
+    drag.velocity = (event.clientY - drag.lastY) / Math.max(1, now - drag.lastT);
+    drag.lastY = event.clientY;
+    drag.lastT = now;
+    moveTo(drag.shift + dy);
+  });
+  body.addEventListener("pointerup", endDrag);
+  body.addEventListener("pointercancel", endDrag);
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", () => {
+      const keyboard = Math.max(0, window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop);
+      document.documentElement.style.setProperty("--keyboard", `${keyboard}px`);
+      if (sheetEnabled() && document.activeElement && document.activeElement.id === "q-map" && keyboard > 40) {
+        snapSheet("expanded", true);
+      } else if (sheetEnabled()) snapSheet(state.sheetSnap || "half", false);
+    });
+  }
+  window.addEventListener("resize", () => {
+    if (sheetEnabled()) snapSheet(state.sheetSnap || "half", false);
+  });
+}
+
+function usgsTile(z, x, y) {
+  return `https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`;
+}
+
+function lonTile(lon, zoom) {
+  return Math.floor(((lon + 180) / 360) * 2 ** zoom);
+}
+
+function latTile(lat, zoom) {
+  const rad = (lat * Math.PI) / 180;
+  return Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * 2 ** zoom);
+}
+
+function satellitePlan(water) {
+  const acres = CastLogic.parseAcres(water.acres);
+  const miles = acres > 100000 ? 16 : acres > 10000 ? 7 : acres > 800 ? 3.5 : 2.2;
+  const dLat = miles / 69;
+  const dLng = miles / (69 * Math.max(0.2, Math.cos((water.lat * Math.PI) / 180)));
+  const zooms = miles > 8 ? [11, 12, 13, 14] : [13, 14, 15];
+  const urls = [];
+  zooms.forEach((zoom) => {
+    const x0 = lonTile(water.lng - dLng, zoom);
+    const x1 = lonTile(water.lng + dLng, zoom);
+    const y0 = latTile(water.lat + dLat, zoom);
+    const y1 = latTile(water.lat - dLat, zoom);
+    for (let x = x0; x <= x1; x += 1) {
+      for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y += 1) urls.push(usgsTile(zoom, x, y));
+    }
+  });
+  const capped = urls.slice(0, 360);
+  return { urls: capped, bytes: capped.length * 14000 };
+}
+
+function savedSatellites() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("castsd.sat") || "[]");
+    return new Set(Array.isArray(raw) ? raw : []);
+  } catch (error) {
+    return new Set();
+  }
+}
+
+function rememberSatellite(id, saved) {
+  const set = savedSatellites();
+  if (saved) set.add(id);
+  else set.delete(id);
+  localStorage.setItem("castsd.sat", JSON.stringify([...set]));
+}
+
+function satelliteButtonLabel(water) {
+  const size = (satellitePlan(water).bytes / 1e6).toFixed(1);
+  return savedSatellites().has(water.id) ? "Delete saved satellite" : `Save satellite for this lake (${size} MB)`;
+}
+
+async function toggleSatelliteSave(id) {
+  const water = waterById(id);
+  if (!water) return;
+  if (savedSatellites().has(id)) {
+    const cache = await caches.open("castsd-satellite");
+    const plan = satellitePlan(water);
+    await Promise.all(plan.urls.map((url) => cache.delete(url)));
+    rememberSatellite(id, false);
+    toast(`Removed saved satellite for ${water.name}`);
+  } else {
+    const plan = satellitePlan(water);
+    let done = 0;
+    const queue = plan.urls.slice();
+    const worker = async () => {
+      while (queue.length) {
+        const url = queue.pop();
+        try {
+          await fetch(url, { mode: "cors" });
+        } catch (error) {
+          /* A missed tile can be fetched again later. */
+        }
+        done += 1;
+        if (done % 12 === 0) showOfflineStatus(`Saving satellite around ${water.name}… ${done} of ${plan.urls.length}`);
+      }
+    };
+    showOfflineStatus(`Saving satellite around ${water.name}…`);
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    rememberSatellite(id, true);
+    toast(`Satellite saved for ${water.name}`);
+    showOfflineStatus(describeOffline({ bytes: 75508808, contextBytes: 390946, maxZoom: 14 }, navigator.onLine ? "ready" : "offline"));
+  }
+  const button = document.querySelector(`[data-save-sat="${CSS.escape(id)}"]`);
+  if (button) button.textContent = satelliteButtonLabel(water);
+}
+
 function bind() {
   $$(".tab").forEach((tab) => {
     tab.addEventListener("click", () => setView(tab.dataset.view));
@@ -1661,7 +2073,10 @@ function bind() {
     const markId = chip.dataset.mark;
     if (state.marks.has(markId)) state.marks.delete(markId);
     else state.marks.add(markId);
-    renderMarks();
+    const on = state.marks.has(markId);
+    chip.classList.toggle("on", on);
+    chip.setAttribute("aria-pressed", on ? "true" : "false");
+    $("#clear-marks").hidden = state.marks.size === 0;
     scoreId();
     persistSession();
   });
@@ -1695,7 +2110,7 @@ function bind() {
     if (event.target === $("#photo-view")) $("#photo-view").close();
   });
 
-  $("#detail").addEventListener("click", (event) => {
+  const handleCardClick = (event) => {
     if (event.target.closest(".back")) {
       closePanelFromUI();
       return;
@@ -1735,6 +2150,11 @@ function bind() {
       openSpeciesPhoto(photo.dataset.photo);
       return;
     }
+    const sat = event.target.closest("[data-save-sat]");
+    if (sat) {
+      toggleSatelliteSave(sat.dataset.saveSat);
+      return;
+    }
     const log = event.target.closest("[data-log-water]");
     if (log) {
       state.logDraftWater = log.dataset.logWater;
@@ -1761,7 +2181,9 @@ function bind() {
         persistSession();
       });
     }
-  });
+  };
+  $("#detail").addEventListener("click", handleCardClick);
+  $("#sheet-card").addEventListener("click", handleCardClick);
   $("#detail").addEventListener("input", (event) => {
     const box = event.target.closest("#water-note");
     if (!box) return;
@@ -1771,6 +2193,28 @@ function bind() {
     persistStore();
   });
 
+  $("#sheet-card").addEventListener("input", (event) => {
+    const box = event.target.closest("#water-note");
+    if (!box) return;
+    const id = box.dataset.note;
+    if (!waterById(id)) return;
+    store.notes[id] = box.value.slice(0, 500);
+    persistStore();
+  });
+  $("#basemap-map").addEventListener("click", () => {
+    state.basemap = "map";
+    applyBasemap();
+  });
+  $("#basemap-satellite").addEventListener("click", () => {
+    state.basemap = "satellite";
+    applyBasemap();
+  });
+  $("#terrain-toggle").addEventListener("click", () => {
+    state.terrain = !state.terrain;
+    applyBasemap();
+  });
+  bindSheet();
+  if (sheetEnabled()) snapSheet("half", false);
   $("#locate").addEventListener("click", onLocate);
   $("#log-form").addEventListener("submit", saveLog);
   $("#log-kept").addEventListener("click", () => setKept(true));

@@ -69,21 +69,35 @@
           <div id="map" role="region" aria-label="Map of public waters in this guide"></div>
           <p id="map-status" class="map-status" role="status" hidden>Map unavailable offline</p>
           <div class="map-overlay">
-            <div class="map-search">
-              <div class="search-field">
-                <input id="q-map" type="search" placeholder="Search waters" aria-label="Search a lake, river, or county" autocomplete="off" enterkeyhint="search" />
-                <button class="search-clear" id="clear-map" type="button" hidden aria-label="Clear water search">×</button>
+            <div class="map-tools">
+              <div class="basemap-toggle" role="group" aria-label="Basemap">
+                <button class="basemap-btn on" id="basemap-map" type="button" aria-pressed="true">Map</button>
+                <button class="basemap-btn" id="basemap-satellite" type="button" aria-pressed="false">Satellite</button>
+                <button class="basemap-btn" id="terrain-toggle" type="button" aria-pressed="false">Terrain</button>
               </div>
               <button class="locate" id="locate" type="button" aria-label="Use my location" aria-pressed="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
               </button>
             </div>
             <p id="locate-msg" class="locate-msg" role="status"></p>
-            <p id="offline-status" class="offline-status" role="status"></p>
+            <p id="offline-status" class="offline-status" role="status">Saving the map for offline use…</p>
           </div>
         </div>
-        <div class="sheet">
-          <div class="sheet-head"><h1>Public waters</h1><span class="count" id="water-count" aria-live="polite"></span></div>
+        <div class="sheet" id="water-sheet">
+          <div class="sheet-grab" id="sheet-grab">
+            <button class="sheet-handle" id="sheet-handle" type="button" aria-label="Resize the water list"> </button>
+          </div>
+          <div class="sheet-summary">
+            <div class="map-search">
+              <div class="search-field">
+                <input id="q-map" type="search" placeholder="Search waters" aria-label="Search a lake, river, or county" autocomplete="off" enterkeyhint="search" />
+                <button class="search-clear" id="clear-map" type="button" hidden aria-label="Clear water search">×</button>
+              </div>
+            </div>
+            <div class="sheet-head"><h1>Public waters</h1><span class="count" id="water-count" aria-live="polite"></span></div>
+          </div>
+          <div class="sheet-body" id="sheet-body">
+          <div id="sheet-list">
           <div class="filters" role="group" aria-label="Filter waters">
             <button class="filter-chip on" data-region="all" type="button" aria-pressed="true">All</button>
             <button class="filter-chip" data-region="Missouri River" type="button" aria-pressed="false">Missouri</button>
@@ -111,6 +125,9 @@
             </label>
           </div>
           <div class="water-list" id="water-list"></div>
+          </div>
+          <div id="sheet-card" hidden></div>
+          </div>
         </div>
       </section>
       <section class="view" id="view-guide" data-view="guide">
@@ -217,7 +234,7 @@
           </div>
           <hr class="rule" />
           <p class="prose">Waters and notes are a curated field set, not the complete GFP inventory. Confirm seasons, limits, and access in the <a href="https://gfp.sd.gov/UserDocs/nav/FishingHandbook_2026.pdf" target="_blank" rel="noopener">current handbook</a> at <a href="https://gfp.sd.gov/" target="_blank" rel="noopener">gfp.sd.gov</a>.</p>
-          <p id="about-offline" class="prose">After one visit with service, CastSD keeps working without a connection: the guide, the waters, and a South Dakota road map saved on this device. Weather links still need service.</p>
+          <p id="about-offline" class="prose">After one visit with service, about 76 MB stays on this device: a light map of the United States and a detailed South Dakota map through zoom 14. Satellite photos are saved only for lakes you choose. Weather links still need service.</p>
           <p class="prose">Add CastSD to your home screen from the browser share menu for a full-screen app. No account. No ads.</p>
         </div>
       </section>

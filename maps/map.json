@@ -2,6 +2,8 @@
   "version": "sd-omt-z14-2026-12-07",
   "file": "/maps/south-dakota.pmtiles",
   "bytes": 75508808,
+  "context": "/maps/us-context.geojson",
+  "contextBytes": 390946,
   "maxZoom": 14,
-  "label": "South Dakota roads, water, and towns, zoom 0 through 14"
+  "label": "Light map of the United States, plus South Dakota roads, water, and towns through zoom 14"
 }

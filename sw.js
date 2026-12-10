@@ -1,5 +1,6 @@
-const SHELL = "castsd-shell-v7";
+const SHELL = "castsd-shell-v10";
 const MAP_CACHE = "castsd-map";
+const SATELLITE_CACHE = "castsd-satellite";
 
 const PRECACHE = [
   "/",
@@ -111,6 +112,7 @@ const PRECACHE = [
   "/species/whitecrappie-640.avif",
   "/species/whitecrappie-640.webp",
   "/species/whitecrappie.jpg",
+  "/maps/us-context.geojson",
 ];
 
 let mapBytes = null;
@@ -125,7 +127,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== SHELL && key !== MAP_CACHE).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(keys.filter((key) => key !== SHELL && key !== MAP_CACHE && key !== SATELLITE_CACHE).map((key) => caches.delete(key)))
+      )
       .then(() => self.clients.claim())
   );
 });
@@ -135,6 +139,11 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
+  if (url.hostname === "basemap.nationalmap.gov" || url.pathname.startsWith("/tiles/terrain/")) {
+    event.respondWith(cacheFirst(request, SATELLITE_CACHE));
+    return;
+  }
+
   if (url.origin !== self.location.origin) return;
 
   if (url.pathname.endsWith(".pmtiles")) {
@@ -174,6 +183,19 @@ async function networkFirst(request) {
   }
 }
 
+async function cacheFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) cache.put(request, response.clone());
+    return response;
+  } catch (error) {
+    return new Response("", { status: 504 });
+  }
+}
+
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(SHELL);
   const cached = await cache.match(request);
@@ -204,6 +226,14 @@ async function archiveBuffer(cache, url) {
 
 async function serveMapArchive(request, url) {
   const cache = await caches.open(MAP_CACHE);
+  if (self.navigator.onLine && !mapBytes) {
+    try {
+      const live = await fetch(request);
+      if (live && (live.ok || live.status === 206)) return live;
+    } catch (error) {
+      /* Fall through to the saved archive. */
+    }
+  }
   const bytes = await archiveBuffer(cache, url);
   if (!bytes) {
     try {
