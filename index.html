@@ -168,10 +168,15 @@
           </div>
           <input id="photo-camera" type="file" accept="image/*" capture="environment" aria-label="Take a photo" />
           <input id="photo" type="file" accept="image/*" aria-label="Choose a photo" />
-          <p class="kicker">Marks on the fish</p>
+          <section id="id-outcome" class="id-outcome" hidden aria-live="polite">
+            <div class="id-outcome-layout">
+              <img id="id-outcome-photo" alt="Your reference photo" hidden />
+              <div class="result show" id="id-result"></div>
+            </div>
+          </section>
+          <p class="kicker" id="marks-heading">Marks on the fish</p>
           <div id="marks"></div>
           <div class="id-actions"><button class="ghost" id="clear-marks" type="button" hidden>Clear marks</button></div>
-          <div class="result" id="id-result" aria-live="polite"></div>
         </div>
       </section>
       <section class="view" id="view-log" data-view="log">
@@ -270,6 +275,10 @@
     <img id="photo-view-img" alt="" />
     <p id="photo-view-credit"></p>
   </dialog>
+  <div id="update-banner" class="update-banner" hidden>
+    <p>A new version of CastSD is ready.</p>
+    <button class="primary" id="update-reload" type="button">Reload</button>
+  </div>
   <p id="toast" class="toast" role="status"></p>
   <script src="/vendor/maplibre/maplibre-gl.js" defer></script>
   <script src="/vendor/maplibre/pmtiles.js" defer></script>

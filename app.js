@@ -1092,24 +1092,25 @@ function scoreId() {
   const result = CastLogic.scoreIdentification(CASTSD.species, [...state.marks]);
   box.classList.add("show");
   const conflictText = result.conflicts.map(([left, right]) => `${markLabel(left)} and ${markLabel(right)}`).join("; ");
-  const rows = result.ranked
-    .map(
-      (entry) => `<button class="rank" type="button" data-sp="${escapeHtml(entry.id)}">
-        <span>${escapeHtml(entry.name)}<br><small class="meta">${entry.hits} of ${entry.picked} marks you picked · ${entry.hits} of ${entry.marks} field marks</small></span>
-      </button>`
-    )
-    .join("");
   const banner = result.low
     ? `<p class="low-conf">Low confidence. Check with the ${handbookLink()}.</p>`
     : "";
   const conflict = conflictText ? `<p class="fine">These marks disagree: ${escapeHtml(conflictText)}.</p>` : "";
-  const heading = result.low ? "Possible matches" : "Most likely";
+  const heading = result.low ? "Low confidence" : "Best match";
   const empty = result.ranked.length ? "" : `<p class="empty">No species in this guide shares those marks.</p>`;
+  const rowsLinked = result.ranked
+    .map(
+      (entry) => `<button class="rank" type="button" data-sp="${escapeHtml(entry.id)}">
+        <span>${escapeHtml(entry.name)}<br><small class="meta">${entry.hits} of ${entry.picked} marks you picked · ${entry.hits} of ${entry.marks} field marks</small></span>
+        <span class="rank-open">Open card</span>
+      </button>`
+    )
+    .join("");
   box.innerHTML = `${banner}${conflict}
     <p class="kicker">Field match</p>
     <h2 class="result-title">${heading}</h2>
-    ${rows || empty}
-    <p class="prose result-note">This matches the field guide. It does not read the photo.</p>`;
+    ${rowsLinked || empty}
+    <p class="prose result-note">This matches the marks you tapped. It does not read the photo.</p>`;
 }
 
 function clearMarks() {
@@ -1631,6 +1632,22 @@ function removePhoto() {
   $("#photo-camera").value = "";
 }
 
+function revealIdentifyOutcome() {
+  const outcome = $("#id-outcome");
+  const photo = $("#id-outcome-photo");
+  outcome.hidden = false;
+  if (photoUrl) {
+    photo.src = photoUrl;
+    photo.hidden = false;
+  } else {
+    photo.hidden = true;
+    photo.removeAttribute("src");
+  }
+  const scroller = $("#view-id");
+  const delta = outcome.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + delta - 8), behavior: prefersReduced() ? "auto" : "smooth" });
+}
+
 function identifyPhoto() {
   const button = $("#identify-photo");
   if (!photoUrl) {
@@ -1647,13 +1664,11 @@ function identifyPhoto() {
         box.classList.add("show");
         box.innerHTML = `<p class="kicker">Next step</p>
           <h2 class="result-title">Tap the marks you can see</h2>
-          <p class="prose">The photo is a reference on this device. It is not analyzed. Select the marks below, then tap Identify this fish again.</p>`;
-        $("#marks")?.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "start" });
-        $("#marks button")?.focus();
+          <p class="prose">The photo stays on this device and is not read. Choose the marks just below this note, then tap Identify this fish again.</p>`;
       } else {
         scoreId();
-        box.scrollIntoView({ behavior: prefersReduced() ? "auto" : "smooth", block: "nearest" });
       }
+      revealIdentifyOutcome();
     } catch (error) {
       showPhotoError("That did not finish. Try the photo again.");
     } finally {
@@ -1661,6 +1676,26 @@ function identifyPhoto() {
       button.textContent = "Identify this fish";
     }
   }, 180);
+}
+
+function watchForAppUpdate() {
+  if (!("serviceWorker" in navigator)) return;
+  const banner = $("#update-banner");
+  const show = () => {
+    if (banner) banner.hidden = false;
+  };
+  let hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController) {
+      hadController = true;
+      return;
+    }
+    show();
+  });
+  navigator.serviceWorker.getRegistration().then((registration) => {
+    if (registration && registration.waiting && navigator.serviceWorker.controller) show();
+  });
+  $("#update-reload")?.addEventListener("click", () => location.reload());
 }
 
 function onLocate() {
@@ -2616,6 +2651,7 @@ function init() {
     renderWaters();
   }
   bind();
+  watchForAppUpdate();
   watchMapSize();
   restoreFromLocation();
   setOnline(navigator.onLine);
