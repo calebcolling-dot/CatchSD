@@ -843,7 +843,56 @@ body.card-open .maplibregl-control-container {
 .photo-note[hidden],
 #photo-pick[hidden],
 #photo-ready[hidden],
-#photo-error[hidden] { display: none; }
+#photo-error[hidden],
+#id-outcome[hidden],
+#id-outcome-photo[hidden],
+#update-banner[hidden] { display: none; }
+
+.id-outcome {
+  margin: 4px 0 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.id-outcome-layout {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+#id-outcome-photo {
+  width: 100%;
+  height: 112px;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #1a2420;
+}
+
+.id-outcome .result { display: block; margin: 0; }
+
+.update-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #1a2420;
+  color: #efe6d4;
+  box-shadow: var(--shadow);
+}
+
+.update-banner p { margin: 0; }
+
+.update-banner .primary { flex: 0 0 auto; background: var(--gold); color: #1a2420; }
 
 .species-photo { margin: 12px 0 16px; }
 
@@ -987,6 +1036,7 @@ html.low-light .icon-btn[aria-pressed="true"] {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
   min-height: 44px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
@@ -997,6 +1047,13 @@ html.low-light .icon-btn[aria-pressed="true"] {
   font-family: inherit;
   color: inherit;
   font-size: 1rem;
+}
+
+.rank-open {
+  flex: none;
+  color: var(--sage-deep);
+  font-size: 0.82rem;
+  text-decoration: underline;
 }
 
 .result-note { margin-top: 12px; font-size: 0.88rem; }
