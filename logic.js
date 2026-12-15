@@ -389,6 +389,194 @@
     return { age, name: names[index], illumination };
   }
 
+  function wrap360(degrees) {
+    const value = degrees % 360;
+    return value < 0 ? value + 360 : value;
+  }
+
+  function windFrom(degrees) {
+    if (!Number.isFinite(degrees)) return "";
+    const names = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    const index = Math.round(wrap360(degrees) / 45) % 8;
+    return names[index];
+  }
+
+  function windName(degrees) {
+    if (!Number.isFinite(degrees)) return "";
+    const names = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+    const index = Math.round(wrap360(degrees) / 45) % 8;
+    return names[index];
+  }
+
+  function pressureTrend(currentHpa, earlierHpa) {
+    if (!Number.isFinite(currentHpa) || !Number.isFinite(earlierHpa)) return "unknown";
+    const delta = (currentHpa - earlierHpa) * 0.02953;
+    if (delta <= -0.03) return "falling";
+    if (delta >= 0.03) return "rising";
+    return "steady";
+  }
+
+  function weatherLabel(code) {
+    if (!Number.isFinite(code)) return "";
+    if (code === 0) return "Clear";
+    if (code <= 3) return "Partly cloudy";
+    if (code === 45 || code === 48) return "Fog";
+    if (code <= 57) return "Drizzle";
+    if (code <= 67) return "Rain";
+    if (code <= 77) return "Snow";
+    if (code <= 82) return "Showers";
+    if (code <= 86) return "Snow showers";
+    if (code >= 95) return "Thunderstorm";
+    return "Cloudy";
+  }
+
+  function moonTopo(date, lat, lng) {
+    const days = date.getTime() / 86400000 - 10958;
+    const rad = Math.PI / 180;
+    const ecliptic = rad * 23.4397;
+    const L = rad * (218.316 + 13.176396 * days);
+    const M = rad * (134.963 + 13.064993 * days);
+    const F = rad * (93.272 + 13.22935 * days);
+    const lon = L + rad * 6.289 * Math.sin(M);
+    const latE = rad * 5.128 * Math.sin(F);
+    const distance = 385001 - 20905 * Math.cos(M);
+    const ra = Math.atan2(Math.sin(lon) * Math.cos(ecliptic) - Math.tan(latE) * Math.sin(ecliptic), Math.cos(lon));
+    const dec = Math.asin(Math.sin(latE) * Math.cos(ecliptic) + Math.cos(latE) * Math.sin(ecliptic) * Math.sin(lon));
+    const hourAngle = rad * (280.16 + 360.9856235 * days) - rad * lng - ra;
+    const latR = lat * rad;
+    let altitude = Math.asin(Math.sin(latR) * Math.sin(dec) + Math.cos(latR) * Math.cos(dec) * Math.cos(hourAngle));
+    const parallax = Math.asin(6371 / distance);
+    altitude -= parallax * Math.cos(altitude);
+    return { altitude: (altitude * 180) / Math.PI, hourAngle: ((hourAngle * 180) / Math.PI + 360) % 360 };
+  }
+
+  function localStamp(date, timeZone) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      hourCycle: "h23",
+    }).formatToParts(date);
+    const read = (type) => Number(parts.find((part) => part.type === type).value);
+    return { year: read("year"), month: read("month"), day: read("day"), hour: read("hour"), minute: read("minute") };
+  }
+
+  function dateAtLocal(timeZone, year, month, day, hour, minute) {
+    let utc = Date.UTC(year, month - 1, day, hour + 6, minute);
+    for (let step = 0; step < 4; step += 1) {
+      const stamp = localStamp(new Date(utc), timeZone);
+      const wanted = Date.UTC(year, month - 1, day, hour, minute);
+      const got = Date.UTC(stamp.year, stamp.month - 1, stamp.day, stamp.hour, stamp.minute);
+      utc += wanted - got;
+    }
+    return new Date(utc);
+  }
+
+  function crossing(before, after, target) {
+    const span = after.altitude - before.altitude;
+    const fraction = span === 0 ? 0 : (target - before.altitude) / span;
+    return new Date(before.date.getTime() + (after.date.getTime() - before.date.getTime()) * Math.min(1, Math.max(0, fraction)));
+  }
+
+  function solunarDay(lat, lng, year, month, day, timeZone) {
+    const start = dateAtLocal(timeZone, year, month, day, 0, 0);
+    const end = new Date(start.getTime() + 24 * 3600000);
+    const samples = [];
+    for (let t = start.getTime() - 3 * 3600000; t <= end.getTime() + 3 * 3600000; t += 2 * 60000) {
+      const date = new Date(t);
+      samples.push({ date, ...moonTopo(date, lat, lng) });
+    }
+    let moonrise = null;
+    let moonset = null;
+    let overhead = null;
+    let underfoot = null;
+    let peak = -Infinity;
+    let trough = Infinity;
+    const noon = new Date(start.getTime() + 12 * 3600000);
+    const closer = (current, candidate, target) => {
+      if (!candidate || candidate < start - 90 * 60000 || candidate > end.getTime() + 90 * 60000) return current;
+      if (!current) return candidate;
+      return Math.abs(candidate.getTime() - target) < Math.abs(current.getTime() - target) ? candidate : current;
+    };
+    samples.forEach((sample, index) => {
+      if (sample.date >= start && sample.date < end) {
+        if (sample.altitude > peak) {
+          peak = sample.altitude;
+          overhead = sample.date;
+        }
+        if (sample.altitude < trough) {
+          trough = sample.altitude;
+          underfoot = sample.date;
+        }
+      }
+      if (!index) return;
+      const previous = samples[index - 1];
+      if (previous.altitude < -0.125 && sample.altitude >= -0.125) {
+        moonrise = closer(moonrise, crossing(previous, sample, -0.125), noon.getTime());
+      }
+      if (previous.altitude >= -0.125 && sample.altitude < -0.125) {
+        moonset = closer(moonset, crossing(previous, sample, -0.125), end.getTime());
+      }
+    });
+    const windowFor = (center, minutes, kind, name) => {
+      if (!center) return null;
+      const half = (minutes * 60000) / 2;
+      const period = { kind, name, start: new Date(center.getTime() - half), end: new Date(center.getTime() + half) };
+      if (period.end <= start || period.start >= end) return null;
+      return period;
+    };
+    const periods = [
+      windowFor(overhead, 120, "major", "Moon overhead"),
+      windowFor(underfoot, 120, "major", "Moon underfoot"),
+      windowFor(moonrise, 60, "minor", "Moonrise"),
+      windowFor(moonset, 60, "minor", "Moonset"),
+    ]
+      .filter(Boolean)
+      .sort((a, b) => a.start - b.start);
+    return { moonrise, moonset, overhead, underfoot, periods };
+  }
+
+  function sameMoment(now, when, minutes) {
+    if (!when) return false;
+    return Math.abs(now.getTime() - when.getTime()) <= minutes * 60000;
+  }
+
+  function biteOutlook({ now, periods, sunrise, sunset, windMph, pressure }) {
+    const reasons = [];
+    let score = 0;
+    const active = (periods || []).find((period) => now >= period.start && now < period.end);
+    if (active && active.kind === "major") {
+      score += 2;
+      reasons.push(`You are in a major period (${active.name}).`);
+    } else if (active) {
+      score += 1;
+      reasons.push(`You are in a minor period (${active.name}).`);
+    } else {
+      const next = (periods || []).find((period) => period.start > now);
+      reasons.push(next ? `Next ${next.kind} period is ${next.name}.` : "No solunar period left today.");
+    }
+    if (sameMoment(now, sunrise, 45) || sameMoment(now, sunset, 45)) {
+      score += 1;
+      reasons.push("It is within 45 minutes of sunrise or sunset.");
+    }
+    if (!Number.isFinite(windMph)) reasons.push("Wind is not saved on this device yet.");
+    else if (windMph >= 25) {
+      score -= 1;
+      reasons.push(`Wind is ${Math.round(windMph)} mph. That is rough for a bank or a small boat.`);
+    } else reasons.push(`Wind is ${Math.round(windMph)} mph.`);
+    if (pressure === "falling") {
+      score += 1;
+      reasons.push("The barometer is falling. Anglers often like that. It is a rule of thumb, not a promise of fish.");
+    } else if (pressure === "rising") reasons.push("The barometer is rising. That rule of thumb is less kind.");
+    else if (pressure === "steady") reasons.push("The barometer is steady.");
+    else reasons.push("No saved pressure trend yet.");
+    const label = score >= 3 ? "Favorable" : score >= 1 ? "Decent" : "Quiet";
+    return { label, score, reasons };
+  }
+
   return {
     CONTRADICTIONS,
     MONTHS,
@@ -409,6 +597,12 @@
     sanitizeBackup,
     keptLimit,
     moonPhase,
+    windFrom,
+    windName,
+    pressureTrend,
+    weatherLabel,
+    solunarDay,
+    biteOutlook,
     LIMIT_GROUPS,
   };
 });
