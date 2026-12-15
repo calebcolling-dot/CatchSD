@@ -94,10 +94,15 @@
                 <button class="search-clear" id="clear-map" type="button" hidden aria-label="Clear water search">×</button>
               </div>
             </div>
+            <button class="today-peek" id="today-peek" type="button">
+              <span class="today-peek-kicker">Today</span>
+              <span class="today-peek-main" id="today-peek-main">Sun and moon are ready</span>
+            </button>
             <div class="sheet-head"><h1>Public waters</h1><span class="count" id="water-count" aria-live="polite"></span></div>
           </div>
           <div class="sheet-body" id="sheet-body">
           <div id="sheet-list">
+          <section class="today-panel" id="today-panel"></section>
           <div class="filters" role="group" aria-label="Filter waters">
             <button class="filter-chip on" data-region="all" type="button" aria-pressed="true">All</button>
             <button class="filter-chip" data-region="Missouri River" type="button" aria-pressed="false">Missouri</button>

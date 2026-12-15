@@ -22,6 +22,7 @@ const state = {
   primeOnly: false,
   guidePrime: false,
   sort: "listed",
+  todayWaterId: "",
   logKept: false,
   logDraftWater: "",
 };
@@ -55,6 +56,7 @@ let selectedWaterId = null;
 let selectionToken = 0;
 let mapSaved = false;
 let editingLogId = null;
+let sheetBeforeCard = null;
 
 function speciesById(id) {
   return CASTSD.species.find((species) => species.id === id);
@@ -147,6 +149,7 @@ function persistSession() {
         primeOnly: state.primeOnly,
         guidePrime: state.guidePrime,
         sort: state.sort,
+        todayWaterId: state.todayWaterId,
         origin: state.origin,
       })
     );
@@ -179,6 +182,7 @@ function restoreSession() {
   state.guidePrime = Boolean(raw.guidePrime);
   if (["listed", "name", "size", "near"].includes(raw.sort)) state.sort = raw.sort;
   if (raw.origin && Number.isFinite(raw.origin.lat) && Number.isFinite(raw.origin.lng)) state.origin = raw.origin;
+  if (typeof raw.todayWaterId === "string" && waterById(raw.todayWaterId)) state.todayWaterId = raw.todayWaterId;
   if (state.sort === "near" && !state.origin) state.sort = "listed";
 }
 
@@ -444,21 +448,284 @@ function panelUrl(kind, id) {
   return url.toString();
 }
 
-function sunHtml(water) {
-  const zone = CastLogic.zoneForLongitude(water.lng);
-  const today = CastLogic.civilDate(zone, new Date());
-  const times = CastLogic.sunTimes(water.lat, water.lng, today.year, today.month, today.day);
-  return `<div class="sun-row">
-      <div><b>Sunrise</b>${escapeHtml(CastLogic.formatClock(times.sunrise, zone))}</div>
-      <div><b>Sunset</b>${escapeHtml(CastLogic.formatClock(times.sunset, zone))}</div>
-    </div>
-    <p class="fine">${moonLine()} Sunrise, sunset, and the moon are calculated for this water. Not a forecast.</p>`;
+function nearestWater(origin) {
+  return CASTSD.waters
+    .slice()
+    .sort((a, b) => milesBetween(origin, a) - milesBetween(origin, b))[0];
 }
 
-function moonLine() {
-  const moon = CastLogic.moonPhase(new Date());
-  const lit = Math.round(moon.illumination * 100);
-  return `Moon: ${escapeHtml(moon.name)}, about ${lit}% lit.`;
+function todayWater() {
+  const chosen = waterById(state.todayWaterId);
+  if (chosen) return chosen;
+  if (state.origin) return nearestWater(state.origin);
+  return waterById("mitchell") || CASTSD.waters[0];
+}
+
+const WX_KEY = "castsd.wx.v1";
+
+function readWx() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WX_KEY) || "{}");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function cachedWx(id) {
+  const row = readWx()[id];
+  if (!row || !Number.isFinite(row.tempF)) return null;
+  return row;
+}
+
+function saveWx(id, row) {
+  const all = readWx();
+  all[id] = row;
+  try {
+    localStorage.setItem(WX_KEY, JSON.stringify(all));
+  } catch (error) {
+    /* The calculated sun and moon still work without the saved weather. */
+  }
+}
+
+function skyNow(water, wx) {
+  const zone = CastLogic.zoneForLongitude(water.lng);
+  const now = new Date();
+  const civil = CastLogic.civilDate(zone, now);
+  const sun = CastLogic.sunTimes(water.lat, water.lng, civil.year, civil.month, civil.day);
+  const moon = CastLogic.moonPhase(now);
+  const solunar = CastLogic.solunarDay(water.lat, water.lng, civil.year, civil.month, civil.day, zone);
+  const outlook = CastLogic.biteOutlook({
+    now,
+    periods: solunar.periods,
+    sunrise: sun.sunrise,
+    sunset: sun.sunset,
+    windMph: wx ? wx.windMph : null,
+    pressure: wx ? wx.pressure : "unknown",
+  });
+  return { zone, now, sun, moon, solunar, outlook };
+}
+
+function clock(date, zone) {
+  return escapeHtml(CastLogic.formatClock(date, zone));
+}
+
+function periodLine(period, zone, now) {
+  if (!period) return "";
+  const live = now >= period.start && now < period.end;
+  return `<li class="${live ? "on" : ""}"><b>${escapeHtml(period.kind === "major" ? "Major" : "Minor")} · ${escapeHtml(period.name)}</b><span>${clock(period.start, zone)} – ${clock(period.end, zone)}</span></li>`;
+}
+
+function periodSummary(sky) {
+  const zone = sky.zone;
+  const active = sky.solunar.periods.find((period) => sky.now >= period.start && sky.now < period.end);
+  if (active) return `Now: ${active.name} until ${CastLogic.formatClock(active.end, zone)}`;
+  const next = sky.solunar.periods.find((period) => period.start > sky.now);
+  if (!next) return "No solunar period left today.";
+  return `Next ${next.kind}: ${next.name}, ${CastLogic.formatClock(next.start, zone)}`;
+}
+
+function tempText(wx) {
+  return wx && Number.isFinite(wx.tempF) ? `${Math.round(wx.tempF)}°` : "—";
+}
+
+function windText(wx) {
+  if (!wx || !Number.isFinite(wx.windMph)) return "Wind not saved yet";
+  const from = CastLogic.windName(wx.windDeg);
+  return from ? `${Math.round(wx.windMph)} mph from the ${from}` : `${Math.round(wx.windMph)} mph`;
+}
+
+function pressureText(wx) {
+  if (!wx || !Number.isFinite(wx.pressureHpa)) return "Not saved yet";
+  const trend = wx.pressure && wx.pressure !== "unknown" ? `, ${wx.pressure}` : "";
+  return `${(wx.pressureHpa * 0.02953).toFixed(2)} inHg${trend}`;
+}
+
+function popupWeatherLine(water, wx) {
+  const sky = skyNow(water, wx);
+  if (!wx || !Number.isFinite(wx.tempF)) return `${sky.outlook.label} bite · sun and moon are ready`;
+  return `${tempText(wx)} · ${windText(wx)} · ${sky.outlook.label} bite`;
+}
+
+function conditionsHtml(water, wx, status, full) {
+  const sky = skyNow(water, wx);
+  const zone = sky.zone;
+  const skyName = wx ? CastLogic.weatherLabel(wx.code) : "";
+  const windLine = skyName ? `${skyName} · ${windText(wx)}` : windText(wx);
+  const saved = wx && Number.isFinite(wx.at) ? `Saved ${CastLogic.formatClock(new Date(wx.at), zone)}.` : "";
+  const statusText = [saved, status].filter(Boolean).join(" ");
+  const outlook = `${sky.outlook.label} bite`;
+  const summary = periodSummary(sky);
+  if (!full) {
+    return `<section class="conditions conditions-short" aria-label="Today at ${escapeHtml(water.name)}">
+      <p class="kicker">Today · ${escapeHtml(water.name)}</p>
+      <div class="conditions-headline">
+        <p class="conditions-temp">${escapeHtml(tempText(wx))}</p>
+        <div>
+          <p class="conditions-wind">${escapeHtml(windLine)}</p>
+          <p class="outlook outlook-${escapeHtml(sky.outlook.label.toLowerCase())}">${escapeHtml(outlook)}</p>
+        </div>
+      </div>
+      <p class="period-now">${escapeHtml(summary)}</p>
+      ${statusText ? `<p class="fine" role="status">${escapeHtml(statusText)}</p>` : ""}
+      <div class="id-actions">
+        <button class="primary" type="button" data-open-water="${escapeHtml(water.id)}">Day plan</button>
+        <button class="ghost" type="button" data-wx-refresh="${escapeHtml(water.id)}">Refresh weather</button>
+      </div>
+      <p class="fine">${wx ? `Wind and pressure: <a href="https://open-meteo.com/">Open-Meteo</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.` : "Sun and moon are calculated on this device."}</p>
+    </section>`;
+  }
+  return `<section class="conditions conditions-full" aria-label="Day plan at ${escapeHtml(water.name)}">
+    <div class="conditions-top">
+      <p class="kicker">Today · ${escapeHtml(water.name)}</p>
+      <p class="conditions-temp">${escapeHtml(tempText(wx))}</p>
+      <p class="conditions-wind">${escapeHtml(windLine)}</p>
+      <p class="outlook outlook-${escapeHtml(sky.outlook.label.toLowerCase())}">${escapeHtml(outlook)}</p>
+    </div>
+    <p class="period-now">${escapeHtml(summary)}</p>
+    <ul class="outlook-reasons">${sky.outlook.reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
+    <div class="sun-row">
+      <div><b>Sunrise</b>${clock(sky.sun.sunrise, zone)}</div>
+      <div><b>Sunset</b>${clock(sky.sun.sunset, zone)}</div>
+      <div><b>Moon</b>${escapeHtml(sky.moon.name)}</div>
+      <div><b>Pressure</b>${escapeHtml(pressureText(wx))}</div>
+    </div>
+    <ul class="solunar">${sky.solunar.periods.map((period) => periodLine(period, zone, sky.now)).join("")}</ul>
+    <p class="fine">${escapeHtml(statusText)} Sun, moon, and solunar times are calculated on this device. Wind and pressure are <a href="https://open-meteo.com/">Open-Meteo</a> data, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The outlook is a notebook, not a promise of fish.</p>
+    <div class="id-actions">
+      <button class="ghost" type="button" data-wx-refresh="${escapeHtml(water.id)}">Refresh weather</button>
+      <a class="ghost" href="${weatherUrl(water)}" target="_blank" rel="noopener">NWS forecast</a>
+    </div>
+    <div class="fact"><b>Fish in this guide</b>${speciesChips(water.species)}</div>
+  </section>`;
+}
+
+function wxStatus(water, wx, error) {
+  const stale = wx && Number.isFinite(wx.at) && Date.now() - wx.at > 3 * 3600000;
+  if (error && wx) return stale ? "Could not refresh. The last save is over 3 hours old." : "Could not refresh. Showing the last save.";
+  if (error || (!wx && !navigator.onLine)) return "Weather needs one connection. Sun, moon, and the bite clock still work.";
+  if (!wx) return "Checking the wind…";
+  if (stale) return "This save is over 3 hours old. Refresh when you have a signal.";
+  return "";
+}
+
+async function fetchConditions(water, force) {
+  const cached = cachedWx(water.id);
+  const fresh = cached && Date.now() - cached.at < 30 * 60 * 1000;
+  if (cached && fresh && !force) return { wx: cached, error: false };
+  if (!navigator.onLine) return { wx: cached, error: force || !cached };
+  const url = new URL("https://api.open-meteo.com/v1/forecast");
+  url.searchParams.set("latitude", String(water.lat));
+  url.searchParams.set("longitude", String(water.lng));
+  url.searchParams.set("current", "temperature_2m,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m");
+  url.searchParams.set("hourly", "surface_pressure");
+  url.searchParams.set("past_hours", "6");
+  url.searchParams.set("forecast_hours", "1");
+  url.searchParams.set("temperature_unit", "fahrenheit");
+  url.searchParams.set("wind_speed_unit", "mph");
+  url.searchParams.set("timezone", "auto");
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("weather");
+    const data = await response.json();
+    const current = data.current || {};
+    const times = data.hourly && data.hourly.time ? data.hourly.time : [];
+    const pressures = data.hourly && data.hourly.surface_pressure ? data.hourly.surface_pressure : [];
+    const target = Date.now() - 3 * 3600000;
+    let earlier = null;
+    let closest = Infinity;
+    times.forEach((stamp, index) => {
+      const delta = Math.abs(Date.parse(stamp) - target);
+      if (delta < closest && Number.isFinite(pressures[index])) {
+        closest = delta;
+        earlier = pressures[index];
+      }
+    });
+    const row = {
+      at: Date.now(),
+      tempF: current.temperature_2m,
+      code: current.weather_code,
+      windMph: current.wind_speed_10m,
+      windDeg: current.wind_direction_10m,
+      pressureHpa: current.surface_pressure,
+      pressure: CastLogic.pressureTrend(current.surface_pressure, earlier),
+    };
+    saveWx(water.id, row);
+    return { wx: row, error: false };
+  } catch (error) {
+    return { wx: cached, error: true };
+  }
+}
+
+function paintConditions(root, water, wx, error, full) {
+  if (!root || !water) return;
+  root.innerHTML = conditionsHtml(water, wx, wxStatus(water, wx, error), full);
+}
+
+function todayPeekText(water, wx, outlook) {
+  const bite = `${outlook.label} bite`;
+  if (!wx || !Number.isFinite(wx.tempF)) return `${water.name} · ${bite}`;
+  const dir = CastLogic.windFrom(wx.windDeg);
+  const wind = Number.isFinite(wx.windMph) ? `${Math.round(wx.windMph)} mph${dir ? ` ${dir}` : ""}` : "wind saved";
+  return `${water.name} · ${Math.round(wx.tempF)}° · ${wind} · ${bite}`;
+}
+
+function todayHint(water) {
+  if (state.origin) {
+    return nearestWater(state.origin).id === water.id ? "Nearest water to you." : "The water you picked.";
+  }
+  if (!state.todayWaterId) return "Location is off, so this starts at Lake Mitchell.";
+  return "Location is off. This is the water you picked.";
+}
+
+function paintToday() {
+  const water = todayWater();
+  const wx = cachedWx(water.id);
+  const sky = skyNow(water, wx);
+  const peek = $("#today-peek-main");
+  const peekBtn = $("#today-peek");
+  if (peek) peek.textContent = todayPeekText(water, wx, sky.outlook);
+  if (peekBtn) {
+    peekBtn.dataset.water = water.id;
+    peekBtn.setAttribute("aria-label", `Open the day plan for ${water.name}. ${todayPeekText(water, wx, sky.outlook)}`);
+  }
+  const panel = $("#today-panel");
+  if (!panel) return;
+  const select = $("#today-water");
+  if (!select || select.value !== water.id || !$("#today-body")) {
+    panel.innerHTML = `<div class="today-tools">
+      <label class="species-filter">Water
+        <select id="today-water" aria-label="Water for today's conditions">${CASTSD.waters
+          .map((item) => `<option value="${escapeHtml(item.id)}"${item.id === water.id ? " selected" : ""}>${escapeHtml(item.name)}</option>`)
+          .join("")}</select>
+      </label>
+      <button class="ghost" type="button" id="today-locate">Use my location</button>
+    </div>
+    <p class="fine" id="today-hint"></p>
+    <div id="today-body"></div>`;
+  }
+  const hint = $("#today-hint");
+  if (hint) hint.textContent = todayHint(water);
+  const offlineMiss = !wx && navigator.onLine === false;
+  paintConditions($("#today-body"), water, wx, offlineMiss, false);
+}
+
+function refreshToday(force) {
+  const water = todayWater();
+  paintToday();
+  const button = document.querySelector("#today-panel [data-wx-refresh]");
+  if (force && button) {
+    button.disabled = true;
+    button.textContent = "Refreshing…";
+  }
+  fetchConditions(water, force).then((result) => {
+    if (todayWater().id !== water.id) return;
+    paintToday();
+    paintConditions($("#today-body"), water, result.wx, result.error, false);
+    const open = $("#wx-card");
+    if (open && panelId === water.id) paintConditions(open, water, result.wx, result.error, true);
+    paintPopupWeather(water, result.wx);
+  });
 }
 
 function renderWater(id, target) {
@@ -491,19 +758,18 @@ function renderWater(id, target) {
     <h1 id="detail-title">${escapeHtml(water.name)}</h1>
     <p class="latin">${escapeHtml(water.county)}</p>
     ${alert}
+    <div id="wx-card"></div>
     <p class="prose">${escapeHtml(water.notes)}</p>
     <div class="badges">
       <span class="badge">${escapeHtml(water.acres)} ac</span>
       <span class="badge">Checked ${escapeHtml(water.checked)}</span>
       ${miles ? `<span class="badge">${escapeHtml(miles)} away</span>` : ""}
     </div>
-    ${sunHtml(water)}
     <label class="form-field">Private note
       <textarea id="water-note" data-note="${escapeHtml(water.id)}" maxlength="500" placeholder="Ramp, wind, what worked. Stays on this device.">${escapeHtml(noteFor(water.id))}</textarea>
     </label>
     <div class="grid-facts">
       ${access}
-      <div class="fact"><b>Species in this guide</b>${speciesChips(water.species)}</div>
       <div class="fact"><b>Coordinates</b>${escapeHtml(coordText(water))} <button class="text-btn" type="button" data-copy-coord>Copy</button></div>
       <div class="fact"><b>Source</b><a href="${water.sourceUrl}" target="_blank" rel="noopener">${escapeHtml(water.source)}</a></div>
       <div class="fact"><b>Field note</b>Confirm seasons and limits in the ${handbookLink()} before you keep fish.</div>
@@ -515,6 +781,15 @@ function renderWater(id, target) {
       <button class="ghost" type="button" data-log-water="${escapeHtml(water.id)}">Log a catch</button>
       <button class="ghost" type="button" data-save-sat="${escapeHtml(water.id)}">${satelliteButtonLabel(water)}</button>
     </div>`;
+  const slot = panel.querySelector("#wx-card");
+  const cached = cachedWx(water.id);
+  paintConditions(slot, water, cached, false, true);
+  state.todayWaterId = water.id;
+  fetchConditions(water, false).then((result) => {
+    if (panelId !== water.id) return;
+    paintConditions(panel.querySelector("#wx-card"), water, result.wx, result.error, true);
+    paintToday();
+  });
   if (!embedded) focusPanel();
   else panel.querySelector(".back")?.focus();
 }
@@ -633,12 +908,33 @@ function focusWater(id) {
   }, 60);
 }
 
+function paintPopupWeather(water, wx) {
+  if (!activePopup || selectedWaterId !== water.id) return;
+  const root = activePopup.getElement();
+  if (!root) return;
+  const line = root.querySelector(".popup-wx");
+  if (line) line.textContent = popupWeatherLine(water, wx);
+  const existing = root.querySelector(".popup-credit");
+  if (wx && line && !existing) {
+    const credit = document.createElement("p");
+    credit.className = "popup-credit";
+    credit.innerHTML = `<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>`;
+    line.insertAdjacentElement("afterend", credit);
+  }
+  if (!wx && existing) existing.remove();
+}
+
 function popupHtml(water) {
   const subtitle = water.region || water.kind;
   const miles = state.origin
     ? `<p class="popup-sub">${escapeHtml(formatMiles(milesBetween(state.origin, water)))} away</p>`
     : "";
-  return `<p class="popup-name">${escapeHtml(water.name)}</p><p class="popup-sub">${escapeHtml(subtitle)}</p>${miles}<button class="popup-go" type="button">Open card</button>`;
+  const wx = cachedWx(water.id);
+  const sky = popupWeatherLine(water, wx);
+  const credit = wx
+    ? `<p class="popup-credit"><a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>`
+    : "";
+  return `<p class="popup-name">${escapeHtml(water.name)}</p><p class="popup-sub">${escapeHtml(subtitle)}</p><p class="popup-sub popup-wx">${escapeHtml(sky)}</p>${credit}${miles}<button class="popup-go" type="button">Open card</button>`;
 }
 
 function moveMap(lng, lat, zoom) {
@@ -981,6 +1277,12 @@ function selectWater(id, options = {}) {
     if (next) setWaterHighlight(next);
   };
   map.once("idle", refresh);
+  fetchConditions(water, false).then((result) => {
+    if (selectedWaterId !== id || !activePopup) return;
+    paintPopupWeather(water, result.wx);
+    if (panelId === id) paintConditions(document.querySelector("#wx-card"), water, result.wx, result.error, true);
+    if (todayWater().id === id) paintToday();
+  });
 }
 
 function nudgePopup() {
@@ -1724,7 +2026,9 @@ function onLocate() {
       }, 280);
     }
     markerKey = "";
+    state.todayWaterId = nearestWater(state.origin).id;
     renderWaters();
+    refreshToday();
     persistSession();
   };
   const fail = (error, high) => {
@@ -1756,8 +2060,8 @@ function setOnline(online) {
     pill.hidden = false;
     label.textContent = "Offline";
     detail.textContent = mapSaved
-      ? "You are offline. The guide, waters, and saved South Dakota map still work. Weather links need a connection."
-      : "You are offline. The guide still works. The map is not saved on this device yet.";
+      ? "You are offline. The guide, waters, and saved South Dakota map still work. Sun, moon, and any weather already saved still work."
+      : "You are offline. The guide still works. The map is not saved on this device yet. Sun and moon still work.";
     if (!mapSaved) showMapMessage("The map is not saved on this device yet. The water list still works.");
     return;
   }
@@ -1993,8 +2297,8 @@ function sheetHeights() {
   const height = view ? view.clientHeight : window.innerHeight;
   const keyboard = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--keyboard")) || 0;
   return {
-    collapsed: 108,
-    half: Math.round(height * 0.46),
+    collapsed: 200,
+    half: Math.round(height * 0.58),
     expanded: Math.max(160, height - 72 - keyboard),
   };
 }
@@ -2027,6 +2331,14 @@ function hideSheetCard() {
     card.innerHTML = "";
   }
   if (list) list.hidden = false;
+  $("#water-sheet")?.classList.remove("card-up");
+  if (sheetBeforeCard && sheetEnabled()) {
+    const back = sheetBeforeCard;
+    sheetBeforeCard = null;
+    snapSheet(back, true);
+  } else {
+    sheetBeforeCard = null;
+  }
 }
 
 function showSheetWater(id) {
@@ -2035,8 +2347,12 @@ function showSheetWater(id) {
   if (!card || !list) return;
   list.hidden = true;
   card.hidden = false;
+  $("#water-sheet")?.classList.add("card-up");
+  if (sheetBeforeCard == null) sheetBeforeCard = state.sheetSnap || "half";
   renderWater(id, card);
-  snapSheet("half", true);
+  const body = $("#sheet-body");
+  if (body) body.scrollTop = 0;
+  snapSheet("expanded", true);
 }
 
 function bindSheet() {
@@ -2447,6 +2763,21 @@ function bind() {
       openSpeciesPhoto(photo.dataset.photo);
       return;
     }
+    const refreshWx = event.target.closest("[data-wx-refresh]");
+    if (refreshWx) {
+      const water = waterById(refreshWx.dataset.wxRefresh);
+      if (water) {
+        const full = !refreshWx.closest("#today-panel");
+        refreshWx.disabled = true;
+        refreshWx.textContent = "Refreshing…";
+        fetchConditions(water, true).then((result) => {
+          paintConditions(refreshWx.closest(".conditions")?.parentElement, water, result.wx, result.error, full);
+          paintPopupWeather(water, result.wx);
+          if (todayWater().id === water.id) paintToday();
+        });
+      }
+      return;
+    }
     const sat = event.target.closest("[data-save-sat]");
     if (sat) {
       toggleSatelliteSave(sat.dataset.saveSat);
@@ -2513,6 +2844,31 @@ function bind() {
   bindSheet();
   if (sheetEnabled()) snapSheet("half", false);
   $("#locate").addEventListener("click", onLocate);
+  $("#today-peek")?.addEventListener("click", () => openPanel("water", todayWater().id));
+  $("#today-panel")?.addEventListener("change", (event) => {
+    if (event.target.id !== "today-water") return;
+    state.todayWaterId = event.target.value;
+    persistSession();
+    refreshToday(false);
+  });
+  $("#today-panel")?.addEventListener("click", (event) => {
+    if (event.target.id === "today-locate") {
+      onLocate();
+      return;
+    }
+    const refreshWx = event.target.closest("[data-wx-refresh]");
+    if (refreshWx) {
+      refreshToday(true);
+      return;
+    }
+    const water = event.target.closest("[data-open-water]");
+    if (water) {
+      openPanel("water", water.dataset.openWater);
+      return;
+    }
+    const species = event.target.closest("[data-open-species]");
+    if (species) openPanel("species", species.dataset.openSpecies);
+  });
   $("#log-form").addEventListener("submit", saveLog);
   $("#log-kept").addEventListener("click", () => setKept(true));
   $("#log-released").addEventListener("click", () => setKept(false));
@@ -2562,7 +2918,10 @@ function bind() {
   });
 
   window.addEventListener("offline", () => setOnline(false));
-  window.addEventListener("online", () => setOnline(true));
+  window.addEventListener("online", () => {
+    setOnline(true);
+    refreshToday(false);
+  });
 
   window.addEventListener("hashchange", () => {
     const parsed = parseLocation();
@@ -2651,6 +3010,7 @@ function init() {
     renderWaters();
   }
   bind();
+  refreshToday();
   watchForAppUpdate();
   watchMapSize();
   restoreFromLocation();

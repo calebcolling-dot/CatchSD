@@ -93,6 +93,41 @@ test("sun times stay within a few minutes of the published almanac", () => {
   assert.match(logic.formatClock(june.sunrise, "America/Chicago"), /5:50/);
 });
 
+test("wind, pressure, and the solunar clock stay close to the almanac", () => {
+  assert.equal(logic.windFrom(0), "N");
+  assert.equal(logic.windFrom(45), "NE");
+  assert.equal(logic.windFrom(220), "SW");
+  assert.equal(logic.windName(0), "north");
+  assert.equal(logic.windName(220), "southwest");
+  assert.equal(logic.pressureTrend(1000, 1002), "falling");
+  assert.equal(logic.pressureTrend(1000, 1000), "steady");
+  assert.equal(logic.pressureTrend(1003, 1000), "rising");
+  assert.equal(logic.weatherLabel(0), "Clear");
+  assert.equal(logic.weatherLabel(95), "Thunderstorm");
+
+  const day = logic.solunarDay(43.732, -98.038, 2026, 6, 21, "America/Chicago");
+  const rise = Date.parse("2026-06-21T16:36:00Z");
+  const set = Date.parse("2026-06-22T04:52:00Z");
+  const overhead = Date.parse("2026-06-21T22:40:00Z");
+  assert.ok(Math.abs(day.moonrise.getTime() - rise) < 25 * 60 * 1000, day.moonrise.toISOString());
+  assert.ok(Math.abs(day.moonset.getTime() - set) < 25 * 60 * 1000, day.moonset.toISOString());
+  assert.ok(Math.abs(day.overhead.getTime() - overhead) < 30 * 60 * 1000, day.overhead.toISOString());
+  assert.equal(day.periods.length, 4);
+  const major = day.periods.find((period) => period.kind === "major");
+  assert.equal(major.end - major.start, 2 * 60 * 60 * 1000);
+
+  const outlook = logic.biteOutlook({
+    now: new Date(major.start.getTime() + 10 * 60 * 1000),
+    periods: day.periods,
+    sunrise: logic.sunTimes(43.732, -98.038, 2026, 6, 21).sunrise,
+    sunset: logic.sunTimes(43.732, -98.038, 2026, 6, 21).sunset,
+    windMph: 8,
+    pressure: "falling",
+  });
+  assert.equal(outlook.label, "Favorable");
+  assert.ok(outlook.reasons.some((reason) => reason.includes("major period")));
+});
+
 test("a backup file keeps known waters and drops anything else", () => {
   const waters = new Set(["oahe"]);
   const species = new Set(["walleye"]);
