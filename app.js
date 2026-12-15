@@ -51,6 +51,8 @@ let booting = true;
 let pendingDelete = null;
 let pendingDeleteTimer = 0;
 let activePopup = null;
+let selectedWaterId = null;
+let selectionToken = 0;
 let mapSaved = false;
 let editingLogId = null;
 
@@ -627,25 +629,16 @@ function focusWater(id) {
   window.setTimeout(() => {
     if (!map) return;
     map.resize();
-    let opened = false;
-    const open = () => {
-      if (opened || !map) return;
-      opened = true;
-      openMapPopup(water.lng, water.lat, popupHtml(water), (button) => {
-        button.onclick = () => openPanel("water", water.id);
-      });
-    };
-    map.once("moveend", open);
-    moveMap(water.lng, water.lat, 12);
-    if (!map.isMoving()) open();
+    selectWater(id, { frame: true });
   }, 60);
 }
 
 function popupHtml(water) {
+  const subtitle = water.region || water.kind;
   const miles = state.origin
     ? `<p class="popup-sub">${escapeHtml(formatMiles(milesBetween(state.origin, water)))} away</p>`
     : "";
-  return `<p class="popup-name">${escapeHtml(water.name)}</p><p class="popup-sub">${escapeHtml(water.kind)}</p>${miles}<button class="popup-go" type="button">Open field card</button>`;
+  return `<p class="popup-name">${escapeHtml(water.name)}</p><p class="popup-sub">${escapeHtml(subtitle)}</p>${miles}<button class="popup-go" type="button">Open card</button>`;
 }
 
 function moveMap(lng, lat, zoom) {
@@ -744,13 +737,250 @@ function closeMapPopup() {
 
 function openMapPopup(lng, lat, html, onReady) {
   closeMapPopup();
-  activePopup = new maplibregl.Popup({ closeButton: true, offset: 18, maxWidth: "240px", anchor: "bottom" })
+  activePopup = new maplibregl.Popup({
+    closeButton: true,
+    closeOnClick: false,
+    offset: 18,
+    maxWidth: "260px",
+    anchor: "bottom",
+    className: "cast-popup",
+  })
     .setLngLat([lng, lat])
     .setHTML(html)
     .addTo(map);
-  const button = activePopup.getElement()?.querySelector(".popup-go");
+  const root = activePopup.getElement();
+  const button = root?.querySelector(".popup-go");
+  const close = root?.querySelector(".maplibregl-popup-close-button");
+  if (close) close.setAttribute("aria-label", "Clear selection");
   if (button && onReady) onReady(button);
-  window.setTimeout(nudgePopup, 50);
+  if (button) button.focus();
+  if (map.isMoving()) map.once("moveend", nudgePopup);
+  else nudgePopup();
+  return activePopup;
+}
+
+function emptyHighlight() {
+  return { type: "FeatureCollection", features: [] };
+}
+
+function featureLabel(properties) {
+  const props = properties || {};
+  return String(props.name_en || props["name:en"] || props["name:latin"] || props.name || "").trim();
+}
+
+function looseName(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/\b(lake|reservoir|river|creek)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function namesMatch(left, right) {
+  const a = looseName(left);
+  const b = looseName(right);
+  if (!a || !b || a.length < 3 || b.length < 3) return false;
+  return a === b || a.includes(b) || b.includes(a);
+}
+
+function eachPosition(geometry, visit) {
+  const walk = (coords) => {
+    if (!coords) return;
+    if (typeof coords[0] === "number") {
+      visit(coords[0], coords[1]);
+      return;
+    }
+    coords.forEach(walk);
+  };
+  walk(geometry && geometry.coordinates);
+}
+
+function ringContains(ring, lng, lat) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const crosses = (yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / ((yj - yi) || 1e-12) + xi;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function geometryContains(geometry, lng, lat) {
+  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.type === "MultiPolygon" ? geometry.coordinates : [];
+  return polygons.some((polygon) => polygon[0] && ringContains(polygon[0], lng, lat) && !polygon.slice(1).some((hole) => ringContains(hole, lng, lat)));
+}
+
+function geometryBounds(geometry) {
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  eachPosition(geometry, (lng, lat) => {
+    west = Math.min(west, lng);
+    east = Math.max(east, lng);
+    south = Math.min(south, lat);
+    north = Math.max(north, lat);
+  });
+  if (!Number.isFinite(west)) return null;
+  return [[west, south], [east, north]];
+}
+
+function ringArea(ring) {
+  let area = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  }
+  return Math.abs(area) / 2;
+}
+
+function geometryArea(geometry) {
+  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.type === "MultiPolygon" ? geometry.coordinates : [];
+  return polygons.reduce((sum, polygon) => sum + (polygon[0] ? ringArea(polygon[0]) : 0), 0);
+}
+
+function nearestMiles(geometry, lng, lat) {
+  let best = Infinity;
+  eachPosition(geometry, (x, y) => {
+    const miles = milesBetween({ lng: x, lat: y }, { lng, lat });
+    if (miles < best) best = miles;
+  });
+  return best;
+}
+
+function chooseWaterPolygon(water) {
+  if (!map.getSource("sd")) return null;
+  let features = [];
+  try {
+    features = map.querySourceFeatures("sd", {
+      sourceLayer: "water",
+      filter: ["any", ["==", "$type", "Polygon"], ["==", "$type", "MultiPolygon"]],
+    });
+  } catch (error) {
+    return null;
+  }
+  const groups = new Map();
+  features.forEach((feature) => {
+    if (!feature.geometry || !feature.properties) return;
+    const kind = feature.properties.class || "";
+    if (kind === "ocean" || kind === "dock") return;
+    const id = feature.properties.id;
+    if (id == null) return;
+    let group = groups.get(id);
+    if (!group) group = groups.set(id, { id, kind, features: [], contains: false, miles: Infinity, named: false }).get(id);
+    group.features.push(feature);
+    group.named = group.named || namesMatch(featureLabel(feature.properties), water.name);
+    if (geometryContains(feature.geometry, water.lng, water.lat)) {
+      group.contains = true;
+      group.miles = 0;
+    } else {
+      group.miles = Math.min(group.miles, nearestMiles(feature.geometry, water.lng, water.lat));
+    }
+  });
+  const list = [...groups.values()];
+  const named = list.filter((group) => group.named && (group.contains || group.miles < 25));
+  named.sort((a, b) => a.miles - b.miles);
+  if (named.length) return named[0];
+  const inside = list.filter((group) => group.contains && group.kind !== "river");
+  if (inside.length) return inside[0];
+  const nearby = list.filter((group) => group.miles < 8 && group.kind !== "river" && group.kind !== "stream");
+  nearby.forEach((group) => {
+    group.area = group.features.reduce((sum, feature) => sum + geometryArea(feature.geometry), 0);
+  });
+  if (!nearby.length) return null;
+  const closest = nearby.slice().sort((a, b) => a.miles - b.miles)[0];
+  const biggest = nearby.slice().sort((a, b) => b.area - a.area)[0];
+  if (closest.miles < 1.5 && closest.area > biggest.area * 0.25) return closest;
+  return biggest;
+}
+
+function setWaterHighlight(group) {
+  const source = map && map.getSource("water-highlight");
+  if (!source) return;
+  source.setData(group
+    ? {
+      type: "FeatureCollection",
+      features: group.features.map((feature) => ({ type: "Feature", properties: {}, geometry: feature.geometry })),
+    }
+    : emptyHighlight());
+}
+
+function rememberSelectedDot(id) {
+  if (!map || !map.getSource("waters")) return;
+  if (selectedWaterId && selectedWaterId !== id) map.removeFeatureState({ source: "waters", id: selectedWaterId });
+  if (id) map.setFeatureState({ source: "waters", id }, { selected: true });
+}
+
+function clearWaterSelection() {
+  selectionToken += 1;
+  const previous = selectedWaterId;
+  selectedWaterId = null;
+  if (map && previous && map.getSource("waters")) map.removeFeatureState({ source: "waters", id: previous });
+  setWaterHighlight(null);
+  closeMapPopup();
+}
+
+function easeToSelection(water, group, frame) {
+  if (frame && group) {
+    let west = Infinity;
+    let south = Infinity;
+    let east = -Infinity;
+    let north = -Infinity;
+    group.features.forEach((feature) => {
+      const bounds = geometryBounds(feature.geometry);
+      if (!bounds) return;
+      west = Math.min(west, bounds[0][0]);
+      south = Math.min(south, bounds[0][1]);
+      east = Math.max(east, bounds[1][0]);
+      north = Math.max(north, bounds[1][1]);
+    });
+    const bounds = Number.isFinite(west) ? [[west, south], [east, north]] : null;
+    if (bounds) {
+      map.fitBounds(bounds, {
+        padding: { top: 92, bottom: sheetEnabled() ? 150 : 48, left: 36, right: 36 },
+        maxZoom: 12,
+        duration: prefersReduced() ? 0 : 550,
+      });
+      return;
+    }
+  }
+  const current = map.getZoom();
+  const zoom = frame ? Math.max(current, 11) : current < 6 ? 7.2 : current;
+  const camera = { center: [water.lng, water.lat], zoom };
+  if (prefersReduced()) map.jumpTo(camera);
+  else map.easeTo({ ...camera, duration: 550 });
+}
+
+function selectWater(id, options = {}) {
+  const water = waterById(id);
+  if (!map || !water) return;
+  const token = ++selectionToken;
+  rememberSelectedDot(id);
+  selectedWaterId = id;
+  const feature = chooseWaterPolygon(water);
+  setWaterHighlight(feature);
+  easeToSelection(water, options.frame ? feature : null, Boolean(options.frame));
+  const popup = openMapPopup(water.lng, water.lat, popupHtml(water), (button) => {
+    button.onclick = () => openPanel("water", water.id);
+  });
+  if (popup) {
+    popup.once("close", () => {
+      if (token !== selectionToken) return;
+      const previous = selectedWaterId;
+      selectedWaterId = null;
+      if (previous && map && map.getSource("waters")) map.removeFeatureState({ source: "waters", id: previous });
+      setWaterHighlight(null);
+      activePopup = null;
+    });
+  }
+  const refresh = () => {
+    if (token !== selectionToken || selectedWaterId !== id) return;
+    const next = chooseWaterPolygon(water);
+    if (next) setWaterHighlight(next);
+  };
+  map.once("idle", refresh);
 }
 
 function nudgePopup() {
@@ -780,6 +1010,7 @@ function syncMarkers(list) {
   if (nextKey === markerKey) return;
   markerKey = nextKey;
   map.getSource("waters").setData(watersGeoJSON(list));
+  if (selectedWaterId) map.setFeatureState({ source: "waters", id: selectedWaterId }, { selected: true });
 }
 
 function renderSpecies() {
@@ -1032,22 +1263,40 @@ function initMap() {
   });
   map.addControl(new maplibregl.NavigationControl({ showCompass: false, visualizePitch: false }), "bottom-right");
   map.once("load", () => {
-    map.addSource("waters", { type: "geojson", data: watersGeoJSON([]) });
+    map.addSource("waters", { type: "geojson", data: watersGeoJSON([]), promoteId: "id" });
     map.addSource("here", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addSource("water-highlight", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({
+      id: "water-highlight-fill",
+      type: "fill",
+      source: "water-highlight",
+      paint: { "fill-color": "#e7c98a", "fill-opacity": 0.55 },
+    });
+    map.addLayer({
+      id: "water-highlight-line",
+      type: "line",
+      source: "water-highlight",
+      paint: { "line-color": "#1a2420", "line-width": 2.5 },
+    });
     map.addLayer({
       id: "water-hit",
       type: "circle",
       source: "waters",
-      paint: { "circle-radius": 18, "circle-color": "#000000", "circle-opacity": 0 },
+      paint: { "circle-radius": 22, "circle-color": "#000000", "circle-opacity": 0 },
     });
     map.addLayer({
       id: "water-points",
       type: "circle",
       source: "waters",
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 4, 8, 6, 14, 8],
-        "circle-color": "#c4a574",
-        "circle-stroke-width": 2,
+        "circle-radius": [
+          "interpolate", ["linear"], ["zoom"],
+          3, ["case", ["boolean", ["feature-state", "selected"], false], 7, 4],
+          8, ["case", ["boolean", ["feature-state", "selected"], false], 9, 6],
+          14, ["case", ["boolean", ["feature-state", "selected"], false], 12, 8],
+        ],
+        "circle-color": ["case", ["boolean", ["feature-state", "selected"], false], "#f3e2b8", "#c4a574"],
+        "circle-stroke-width": ["case", ["boolean", ["feature-state", "selected"], false], 3, 2],
         "circle-stroke-color": "#1a2420",
       },
     });
@@ -1062,10 +1311,23 @@ function initMap() {
         "circle-stroke-color": "#efe6d4",
       },
     });
-    map.on("click", "water-hit", (event) => {
-      const feature = event.features && event.features[0];
-      if (!feature) return;
-      openPanel("water", feature.properties.id);
+    map.on("click", (event) => {
+      const hits = map.queryRenderedFeatures(event.point, { layers: ["water-hit"] });
+      if (hits.length) {
+        let best = hits[0];
+        let bestDistance = Infinity;
+        hits.forEach((hit) => {
+          const projected = map.project(hit.geometry.coordinates);
+          const distance = (projected.x - event.point.x) ** 2 + (projected.y - event.point.y) ** 2;
+          if (distance < bestDistance) {
+            best = hit;
+            bestDistance = distance;
+          }
+        });
+        selectWater(best.properties.id, { gentle: true });
+        return;
+      }
+      clearWaterSelection();
     });
     map.on("mouseenter", "water-hit", () => { map.getCanvas().style.cursor = "pointer"; });
     map.on("mouseleave", "water-hit", () => { map.getCanvas().style.cursor = ""; });
@@ -2310,6 +2572,10 @@ function bind() {
     if (event.key === "Escape") {
       if ($("#detail").classList.contains("open")) {
         closePanelFromUI();
+        return;
+      }
+      if (selectedWaterId) {
+        clearWaterSelection();
         return;
       }
       const field = document.activeElement;

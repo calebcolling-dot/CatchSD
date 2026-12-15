@@ -1,4 +1,4 @@
-const SHELL = "castsd-shell-v10";
+const SHELL = "castsd-shell-v11";
 const MAP_CACHE = "castsd-map";
 const SATELLITE_CACHE = "castsd-satellite";
 
